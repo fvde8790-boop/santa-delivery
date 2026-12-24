@@ -273,6 +273,46 @@ export function paperTexture(paperIdx, size = 256) {
   return t;
 }
 
+// v3: 드래그 안내용 반짝이는 화살표(갈매기표) 타일 텍스처 — +X 방향
+const _chevronCache = {};
+export function chevronTexture(count = 2, size = 128) {
+  const key = count + '_' + size;
+  if (_chevronCache[key]) return _chevronCache[key];
+  const c = makeCanvas(size, size), g = c.getContext('2d');
+  g.clearRect(0, 0, size, size);
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const step = size / count;
+  for (let i = 0; i < count; i++) {
+    const cx = i * step + step * 0.42;
+    const chevron = (lw, col) => {
+      g.strokeStyle = col; g.lineWidth = lw; g.shadowBlur = 0;
+      g.beginPath(); g.moveTo(cx - step * 0.2, size * 0.2); g.lineTo(cx + step * 0.12, size * 0.5); g.lineTo(cx - step * 0.2, size * 0.8); g.stroke();
+    };
+    chevron(step * 0.3, 'rgba(60,24,0,0.95)');
+    chevron(step * 0.2, '#ffb703');
+    g.shadowColor = 'rgba(255,210,90,0.95)'; g.shadowBlur = size * 0.05;
+    chevron(step * 0.08, '#fff6cf');
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  _chevronCache[key] = t;
+  return t;
+}
+
+// v3: 부드러운 연기/눈 뭉치 스프라이트 텍스처 (일반 블렌딩)
+export function puffTexture(size = 64) {
+  const c = makeCanvas(size, size), g = c.getContext('2d');
+  const grd = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grd.addColorStop(0, 'rgba(255,255,255,0.95)');
+  grd.addColorStop(0.45, 'rgba(255,255,255,0.6)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, size, size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 // ZZz 글자 스프라이트 (자고 있는 아이)
 export function zzzTexture() {
   const c = makeCanvas(128, 128), g = c.getContext('2d');

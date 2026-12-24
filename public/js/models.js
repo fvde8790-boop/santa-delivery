@@ -184,8 +184,32 @@ export function createSleigh(scale = 1) {
   const trailAnchor = new THREE.Object3D(); trailAnchor.position.set(0, 1.3, -1.5); sled.add(trailAnchor);
   const stackAnchor = new THREE.Object3D(); stackAnchor.position.set(0, 1.32, -0.42); sled.add(stackAnchor);
   root.userData.deer = deer; root.userData.legs = legs; root.userData.noseMat = noseMat; root.userData.noseGlow = noseGlow; root.userData.noseLight = noseLight;
+  root.userData.head = dhead; root.userData.neck = neck; root.userData.deerBody = dbody; root.userData.deerBaseY = deer.position.y;
   root.userData.trailAnchor = trailAnchor; root.userData.stackAnchor = stackAnchor; root.userData.sled = sled; root.userData.santa = santa;
   return root;
+}
+
+// v3: 루돌프·썰매 비행 애니메이션 (갤럽 다리 질주·머리 끄덕임·빨간 코 맥동)
+export function animateReindeer(root, t, pace = 1, opts = {}) {
+  const u = root && root.userData; if (!u || !u.legs) return;
+  const sp = opts.speed || 1;
+  const ph = t * 10.5 * pace * sp;
+  for (let i = 0; i < u.legs.length; i++) {
+    const leg = u.legs[i];
+    // 앞다리(0,1)가 먼저 들리고 뒷다리(2,3)가 따라오는 갤럽
+    const p = ph + (i < 2 ? 0 : 1.7) + (i % 2) * 0.35;
+    leg.rotation.x = leg.userData.baseRot + Math.sin(p) * 0.62 * Math.min(1, 0.35 + pace);
+  }
+  if (u.deer) {
+    u.deer.position.y = (u.deerBaseY || 0.55) + Math.sin(ph * 0.5) * 0.12 * pace;
+    u.deer.rotation.x = Math.sin(ph * 0.5 + 0.6) * 0.06 * pace;
+  }
+  if (u.head) u.head.rotation.x = Math.sin(ph * 0.5 + 1.1) * 0.12 * pace;
+  if (u.neck) u.neck.rotation.x = 0.62 + Math.sin(ph * 0.5) * 0.08 * pace;
+  const pulse = 0.5 + 0.5 * Math.sin(t * 6.2);
+  if (u.noseMat) u.noseMat.emissiveIntensity = 1.9 + pulse * 1.6;
+  if (u.noseGlow) { const sc = 1.5 + pulse * 0.5; u.noseGlow.scale.set(sc, sc, 1); u.noseGlow.material.opacity = 0.65 + pulse * 0.35; }
+  if (u.noseLight) u.noseLight.intensity = 3.4 + pulse * 3.0;
 }
 
 // 이등변 삼각기둥 지붕 지오메트리 (z 방향으로 뻗음)
@@ -269,6 +293,7 @@ export function createHouse(def, index) {
   const frameMat = new THREE.MeshStandardMaterial({ color: def.trim || '#7a4a26', roughness: 0.6 });
   const glowTex = glowTexture('rgba(255,225,150,0.95)', 'rgba(255,170,70,0.5)');
   const windowGlows = [];
+  const windows = [];
   const winSpots = [
     [W * 0.2, H * 0.62, D / 2 + 0.06, 0],
     [-W * 0.28, H * 0.62, D / 2 + 0.06, 0],
@@ -284,7 +309,7 @@ export function createHouse(def, index) {
     const fCrossH = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.07, 0.12), frameMat); wg.add(fCrossH);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.5, depthWrite: false }));
     glow.scale.set(2.4, 2.4, 1); glow.position.z = 0.18; wg.add(glow);
-    g.add(wg); windowGlows.push(glow);
+    g.add(wg); windowGlows.push(glow); windows.push({ group: wg, glass, glow, baseX: glass.position.x });
   }
   // ── v2: 상가(shop) / 아파트(apartment) 장식 ──
   if (def.style === 'shop') {
@@ -365,8 +390,9 @@ export function createHouse(def, index) {
 
   const chimneyTop = new THREE.Vector3(cx, chimney.position.y + chimneyH / 2 + 0.25, cz);
   g.userData = {
-    index, def, marker, done, icon, halo, beam, ring, ringMat, iconGlow, check, emberGlow, windowGlows, bulbs, winMat,
-    chimneyLocal: chimneyTop.clone(), chimneyWorld: new THREE.Vector3(), centerWorld: new THREE.Vector3(), roofTopY, roofY: H + 0.25
+    index, def, marker, done, icon, halo, beam, ring, ringMat, iconGlow, check, emberGlow, windowGlows, windows, bulbs, winMat,
+    chimneyLocal: chimneyTop.clone(), chimneyWorld: new THREE.Vector3(), centerWorld: new THREE.Vector3(), roofTopY, roofY: H + 0.25,
+    windowLocal: new THREE.Vector3(W * 0.2, H * 0.62, D / 2 + 0.16)
   };
   return g;
 }
@@ -489,7 +515,8 @@ export class SparkPool {
 }
 
 // ---------------------------------------------------------------------------
-// v2: 직접 싸는 선물 상자 (빈 상자 → 포장지 덮기/접기 → 리본 묶기)
+// v3: 직접 드래그로 싸는 선물 상자 (빈 상자 → 포장지 펼침 → 덮개 4장 접기 → 리본 띠 → 나비 매듭)
+//   flaps: left / right / far / near 4개의 접기 피벗(열린 자세 = 상자 밖으로 펼쳐진 상태)
 // ---------------------------------------------------------------------------
 export function createWrapBox(size = 1.3) {
   const g = new THREE.Group();
@@ -501,24 +528,58 @@ export function createWrapBox(size = 1.3) {
   const lid = shadowed(new THREE.Mesh(new THREE.BoxGeometry(size * 1.03, size * 0.16, size * 1.03), lidMat)); lid.position.y = size * 0.84; g.add(lid);
   const tape = new THREE.Mesh(new THREE.BoxGeometry(size * 0.16, size * 0.03, size * 0.98), new THREE.MeshStandardMaterial({ color: '#e9d6ad', roughness: 0.6, transparent: true, opacity: 0.85 }));
   tape.position.y = size * 0.925; g.add(tape);
-  // 포장지 시트 (위에서 덮어 내려옴)
-  const sheet = new THREE.Mesh(new THREE.BoxGeometry(size * 1.09, 0.05, size * 1.09), paperMat); sheet.visible = false; g.add(sheet);
-  // 위쪽에서 좌우로 접히는 덮개 2장
-  const hw = size * 0.47, fw = size * 0.475, topY = size * 0.945;
-  const tabGeoL = new THREE.BoxGeometry(fw, 0.05, size * 1.02); tabGeoL.translate(fw / 2, 0, 0);
-  const tabGeoR = new THREE.BoxGeometry(fw, 0.05, size * 1.02); tabGeoR.translate(-fw / 2, 0, 0);
-  const tabL = new THREE.Mesh(tabGeoL, paperMat), tabR = new THREE.Mesh(tabGeoR, paperMat);
-  tabL.position.set(-hw, topY, 0); tabR.position.set(hw, topY, 0);
-  tabL.visible = false; tabR.visible = false; g.add(tabL, tabR);
-  // 리본 띠 + 나비 매듭
+  const topY = size * 0.945;
+  // 포장지 시트 (드래그로 떨어뜨리면 상자 위에서 쫙 펼쳐짐)
+  const sheet = new THREE.Mesh(new THREE.BoxGeometry(size * 1.12, 0.05, size * 1.12), paperMat); sheet.visible = false; g.add(sheet);
+  // 포장지 옆면(스커트) — 포장지가 덮이면 상자 몸통 둘레에 종이가 둘러진 모습
+  const skirt = new THREE.Group(); g.add(skirt);
+  const skW = size * 0.985, skH = size * 0.8, skD = size * 0.985, skT = 0.035;
+  const skF = new THREE.Mesh(new THREE.BoxGeometry(skW, skH, skT), paperMat); skF.position.set(0, size * 0.40, skD / 2); skirt.add(skF);
+  const skB = new THREE.Mesh(new THREE.BoxGeometry(skW, skH, skT), paperMat); skB.position.set(0, size * 0.40, -skD / 2); skirt.add(skB);
+  const skL = new THREE.Mesh(new THREE.BoxGeometry(skT, skH, skD), paperMat); skL.position.set(-skW / 2, size * 0.40, 0); skirt.add(skL);
+  const skR = new THREE.Mesh(new THREE.BoxGeometry(skT, skH, skD), paperMat); skR.position.set(skW / 2, size * 0.40, 0); skirt.add(skR);
+  skirt.visible = false;
+
+  // ── 덮개(플랩) 4장: 포장지가 펼쳐지면 상자 네 면에서 날개처럼 펼쳐진다 ──
+  //   각 피벗은 상자 윗모서리를 축으로 접힌다. 열림(0) → 접힘(foldAngle=±PI) 이면 상자 위를 덮는다.
+  const hw = size * 0.505, flapW = size * 0.505, flapD = size * 1.04, flapT = 0.045;
+  const flaps = [];
+  const mkFlap = (id, px, py, pz, geom, foldAngle, openDir, inward) => {
+    const pivot = new THREE.Group(); pivot.position.set(px, py, pz); g.add(pivot);
+    const mesh = new THREE.Mesh(geom, paperMat); pivot.add(mesh);
+    pivot.rotation.z = 0; pivot.rotation.x = 0;
+    const fd = { id, pivot, mesh, foldAngle, fold: 0, done: false, anim: null, arrow: null, openDir, inward };
+    // 가이드 화살표가 붙을 위치 (플랩 중앙)
+    fd.centerLocal = new THREE.Vector3().copy(openDir).multiplyScalar(flapW * 0.5);
+    flaps.push(fd);
+    return fd;
+  };
+  const gL = new THREE.BoxGeometry(flapW, flapT, flapD); gL.translate(-flapW / 2, 0, 0);
+  const gR = new THREE.BoxGeometry(flapW, flapT, flapD); gR.translate(flapW / 2, 0, 0);
+  const gF = new THREE.BoxGeometry(flapD, flapT, flapW); gF.translate(0, 0, -flapW / 2);
+  const gN = new THREE.BoxGeometry(flapD, flapT, flapW); gN.translate(0, 0, flapW / 2);
+  mkFlap('left', -hw, topY + 0.01, 0, gL, -Math.PI, new THREE.Vector3(-1, 0, 0), new THREE.Vector3(1, 0, 0));
+  mkFlap('right', hw, topY + 0.01, 0, gR, Math.PI, new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0));
+  mkFlap('far', 0, topY + 0.06, -hw, gF, Math.PI, new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, 1));
+  mkFlap('near', 0, topY + 0.06, hw, gN, -Math.PI, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1));
+  for (const f of flaps) { f.pivot.visible = false; }
+  // 플랩 접기 회전 적용
+  const applyFlap = (f) => {
+    const a = f.foldAngle * f.fold;
+    if (f.id === 'left' || f.id === 'right') { f.pivot.rotation.z = a; f.pivot.rotation.x = 0; }
+    else { f.pivot.rotation.x = a; f.pivot.rotation.z = 0; }
+  };
+
+  // ── 리본 띠 + 나비 매듭 (가로/세로 진행도로 따로 자란다) ──
   const rw = size * 0.15;
   const bands = new THREE.Group(); g.add(bands);
-  const r1 = new THREE.Mesh(new THREE.BoxGeometry(rw, size * 0.82, size * 0.99), ribbonMat); r1.position.y = size * 0.42; bands.add(r1);
-  const r2 = new THREE.Mesh(new THREE.BoxGeometry(size * 0.99, size * 0.82, rw), ribbonMat); r2.position.y = size * 0.42; bands.add(r2);
-  const t1 = new THREE.Mesh(new THREE.BoxGeometry(rw, size * 0.05, size * 1.06), ribbonMat); t1.position.y = size * 0.975; bands.add(t1);
-  const t2 = new THREE.Mesh(new THREE.BoxGeometry(size * 1.06, size * 0.05, rw), ribbonMat); t2.position.y = size * 0.975; bands.add(t2);
+  const r1 = new THREE.Mesh(new THREE.BoxGeometry(rw, size * 0.82, size * 1.02), ribbonMat); r1.position.y = size * 0.42; bands.add(r1);
+  const r2 = new THREE.Mesh(new THREE.BoxGeometry(size * 1.02, size * 0.82, rw), ribbonMat); r2.position.y = size * 0.42; bands.add(r2);
+  const t1 = new THREE.Mesh(new THREE.BoxGeometry(rw, size * 0.05, size * 1.06), ribbonMat); t1.position.y = topY + 0.135; bands.add(t1);
+  const t2 = new THREE.Mesh(new THREE.BoxGeometry(size * 1.06, size * 0.05, rw), ribbonMat); t2.position.y = topY + 0.16; bands.add(t2);
+  r1.scale.y = 0.02; r2.scale.x = 0.02; t1.scale.z = 0.02; t2.scale.x = 0.02;
   bands.visible = false;
-  const bow = new THREE.Group(); bow.position.y = size * 1.0; g.add(bow);
+  const bow = new THREE.Group(); bow.position.y = topY + 0.2; g.add(bow);
   const loopGeo = new THREE.TorusGeometry(size * 0.17, size * 0.052, 8, 18);
   const loopL = new THREE.Mesh(loopGeo, ribbonMat); loopL.position.set(-size * 0.17, size * 0.02, 0); loopL.rotation.set(Math.PI / 2, 0, 0.5); loopL.scale.set(1, 0.75, 1); bow.add(loopL);
   const loopR = new THREE.Mesh(loopGeo, ribbonMat); loopR.position.set(size * 0.17, size * 0.02, 0); loopR.rotation.set(Math.PI / 2, 0, -0.5); loopR.scale.set(1, 0.75, 1); bow.add(loopR);
@@ -526,11 +587,12 @@ export function createWrapBox(size = 1.3) {
   const tailGeo = new THREE.BoxGeometry(size * 0.1, size * 0.03, size * 0.34);
   const tailL = new THREE.Mesh(tailGeo, ribbonMat); tailL.position.set(-size * 0.22, -0.01, size * 0.16); tailL.rotation.y = 0.6; bow.add(tailL);
   const tailR = new THREE.Mesh(tailGeo, ribbonMat); tailR.position.set(size * 0.22, -0.01, size * 0.16); tailR.rotation.y = -0.6; bow.add(tailR);
-  bow.visible = false;
+  bow.visible = false; bow.userData = { baseY: bow.position.y };
+
   const hit = new THREE.Mesh(new THREE.BoxGeometry(size * 1.55, size * 1.6, size * 1.55), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = size * 0.5; g.add(hit);
   const ringGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,240,190,1)', 'rgba(255,200,90,0.5)'), blending: THREE.AdditiveBlending, transparent: true, opacity: 0.0, depthWrite: false }));
   ringGlow.scale.set(3.4, 3.4, 1); ringGlow.position.y = size * 0.5; g.add(ringGlow);
-  g.userData = { size, bodyMat, lidMat, paperMat, ribbonMat, tape, sheet, tabL, tabR, bands, bow, hit, ringGlow, topY, hw };
+  g.userData = { size, bodyMat, lidMat, paperMat, ribbonMat, tape, sheet, skirt, flaps, applyFlap, r1, r2, t1, t2, bands, bow, hit, ringGlow, topY, hw, flapW };
   return g;
 }
 
@@ -542,7 +604,8 @@ export function createPatternGift(paperIdx, ribbonHex, size = 0.62) {
   return g;
 }
 
-// v2: 집 안에서 걸어 다니는 산타 (2족 보행)
+// v3: 집 안에서 걸어 다니는 산타 (2족 보행).
+//   구조: g → body(바운스/착지 스쿼시) → legs + upper(허리 피벗: 상체 숙임) → torso/arms/head/hatGrp(모자 끄덕임)
 export function createSantaWalker() {
   const g = new THREE.Group();
   const red = std('#c81d2b', { roughness: 0.45, metalness: 0.1 }), redDark = std('#94131f');
@@ -556,24 +619,29 @@ export function createSantaWalker() {
     const boot = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.46), black); boot.position.set(0, -0.62, 0.08); lg.add(boot);
     body.add(lg); legs.push(lg);
   }
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.45, 0.82, 14), red); torso.position.y = 1.03; body.add(torso);
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.395, 0.42, 0.13, 14), black); belt.position.y = 0.92; body.add(belt);
-  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.15, 0.06), gold); buckle.position.set(0, 0.92, 0.42); body.add(buckle);
-  const arms = [];
+  // 허리 피벗(상체) — 상체를 앞으로 숙이는 연출용
+  const upper = new THREE.Group(); upper.position.set(0, 0.62, 0); body.add(upper);
+  const Y = v => v - 0.62;
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.45, 0.82, 14), red); torso.position.y = Y(1.03); upper.add(torso);
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.395, 0.42, 0.13, 14), black); belt.position.y = Y(0.92); upper.add(belt);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.15, 0.06), gold); buckle.position.set(0, Y(0.92), 0.42); upper.add(buckle);
+  const arms = []; const mitts = [];
   for (const sx of [-0.4, 0.4]) {
-    const ag = new THREE.Group(); ag.position.set(sx, 1.32, 0);
+    const ag = new THREE.Group(); ag.position.set(sx, Y(1.32), 0);
     const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, 0.62, 10), red); arm.position.y = -0.3; ag.add(arm);
     const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), white); mitt.position.y = -0.65; ag.add(mitt);
-    ag.rotation.z = sx > 0 ? -0.18 : 0.18; body.add(ag); arms.push(ag);
+    ag.rotation.z = sx > 0 ? -0.18 : 0.18; upper.add(ag); arms.push(ag); mitts.push(mitt);
   }
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 12), skin); head.position.y = 1.72; body.add(head);
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), std('#e89a7a', { roughness: 0.6 })); nose.position.set(0, 1.69, 0.265); body.add(nose);
-  for (const sx of [-0.09, 0.09]) { const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), black); eye.position.set(sx, 1.77, 0.245); body.add(eye); }
-  const beard = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), white); beard.scale.set(1.02, 1.3, 0.72); beard.position.set(0, 1.5, 0.16); body.add(beard);
-  for (const sx of [-0.09, 0.09]) { const mo = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), white); mo.scale.set(1.35, 0.6, 0.7); mo.position.set(sx, 1.61, 0.26); body.add(mo); }
-  const hat = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.68, 14), red); hat.position.set(0, 2.18, -0.06); hat.rotation.x = -0.3; body.add(hat);
-  const brim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.088, 8, 18), white); brim.position.set(0, 1.92, 0); brim.rotation.x = Math.PI / 2 - 0.12; body.add(brim);
-  const pom = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), white); pom.position.set(0, 2.5, -0.25); body.add(pom);
-  g.userData = { body, legs, arms };
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 12), skin); head.position.y = Y(1.72); upper.add(head);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), std('#e89a7a', { roughness: 0.6 })); nose.position.set(0, Y(1.69), 0.265); upper.add(nose);
+  for (const sx of [-0.09, 0.09]) { const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), black); eye.position.set(sx, Y(1.77), 0.245); upper.add(eye); }
+  const beard = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), white); beard.scale.set(1.02, 1.3, 0.72); beard.position.set(0, Y(1.5), 0.16); upper.add(beard);
+  for (const sx of [-0.09, 0.09]) { const mo = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), white); mo.scale.set(1.35, 0.6, 0.7); mo.position.set(sx, Y(1.61), 0.26); upper.add(mo); }
+  // 모자 묶음(끄덕임 애니메이션용 피벗: 목덜미 기준)
+  const hatGrp = new THREE.Group(); hatGrp.position.set(0, Y(1.8), -0.02); upper.add(hatGrp);
+  const hat = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.68, 14), red); hat.position.set(0, 2.18 - 1.8, -0.04); hatGrp.add(hat);
+  const brim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.088, 8, 18), white); brim.position.set(0, 1.92 - 1.8, 0); brim.rotation.x = Math.PI / 2 - 0.12; hatGrp.add(brim);
+  const pom = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), white); pom.position.set(0, 2.5 - 1.8, -0.25); hatGrp.add(pom);
+  g.userData = { body, upper, legs, arms, mitts, hatGrp };
   return g;
 }

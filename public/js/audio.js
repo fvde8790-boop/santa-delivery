@@ -135,6 +135,10 @@ export class SantaAudio {
       case 'boost': this.noise(0.3, { vol: 0.18, type: 'highpass', freq: 900, freqTo: 2200, q: 0.5 }); break;
       case 'door': this.tone(520, 0.12, { type: 'sine', vol: 0.16, slideTo: 380 }); this.noise(0.22, { vol: 0.1, type: 'lowpass', freq: 900, freqTo: 400 }); break;
       case 'bell': this.bellTone(NOTES.C6, 0.9, { vol: 0.2 }); break;
+      case 'fold': this.noise(0.16, { vol: 0.17, type: 'bandpass', freq: 1300, freqTo: 3200, q: 0.8 }); this.tone(520, 0.09, { type: 'sine', vol: 0.07, slideTo: 660 }); break;
+      case 'stroke': this.noise(0.22, { vol: 0.18, type: 'bandpass', freq: 2600, freqTo: 900, q: 1.0 }); this.bellTone(NOTES.E5, 0.18, { vol: 0.1 }); break;
+      case 'poof': this.noise(0.5, { vol: 0.28, type: 'lowpass', freq: 700, freqTo: 180, q: 0.6 }); this.tone(160, 0.35, { type: 'sine', vol: 0.22, slideTo: 60 }); break;
+      case 'slide': this.noise(0.35, { vol: 0.2, type: 'bandpass', freq: 1600, freqTo: 500, q: 1.0 }); this.tone(700, 0.28, { type: 'sine', vol: 0.1, slideTo: 300 }); break;
       case 'firework':
         this.noise(0.5, { vol: 0.28, type: 'lowpass', freq: 1200, freqTo: 150, q: 0.5 });
         this.noise(0.5, { vol: 0.1, type: 'highpass', freq: 4500, when: 0.16 });

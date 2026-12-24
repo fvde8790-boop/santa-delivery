@@ -1,6 +1,6 @@
 // 두 개의 3D 무대: 겨울 밤 마을(village), 산타 공방(workshop)
 import * as THREE from 'three';
-import { createHouse, createSleigh, createLamppost, SparkPool } from './models.js';
+import { createHouse, createSleigh, createLamppost, SparkPool, animateReindeer } from './models.js';
 import { mulberry32, glowTexture, softDotTexture, starTexture, moonTexture, snowGroundTexture, woodTexture, nightWindowTexture, beamTexture, lerp, clamp } from './util.js';
 
 // 마을 집 12채 (이름·색 조합이 모두 달라요)
@@ -339,6 +339,10 @@ export function createVillage(canvas) {
     h.center = new THREE.Vector3(h.x, 0, h.z);
     u.chimneyWorld.copy(h.chimney); u.centerWorld.copy(h.center);
     h.glowFactor = 1;
+    // v3: 입장 컷신용 창문(앞면 첫 번째 창) 월드 좌표와 바깥 방향
+    h.window = h.group.localToWorld(u.windowLocal.clone());
+    h.windowNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(h.group.quaternion).normalize();
+    h.windowInfo = u.windows && u.windows[0] ? u.windows[0] : null;
   }
 
   // 가로등: 순환도로 16개 + 광장 8개
@@ -642,6 +646,10 @@ export function createWorkshop() {
   sleigh.position.set(SLEIGH_HOME.x, SLEIGH_HOME.y, SLEIGH_HOME.z);
   sleigh.rotation.y = SLEIGH_HOME.ry;
   scene.add(sleigh);
+  // v3: 선물이 쏙 적재될 때 출렁이는 스프링 바운스
+  const spring = { y: 0, v: 0 };
+  const bounceSleigh = (v = -1.1) => { spring.v += v; };
+  const sleighHomeX = SLEIGH_HOME.x, sleighHomeZ = SLEIGH_HOME.z;
   const stackAnchor = sleigh.userData.stackAnchor;
   sleigh.updateMatrixWorld(true);
   const stackOrigin = sleigh.userData.stackAnchor.getWorldPosition(new THREE.Vector3());
@@ -688,18 +696,21 @@ export function createWorkshop() {
 
   return {
     scene, camera, sleigh, stackAnchor, stackOrigin, stackYaw, slotLocal, resize, getBoxHomes, getBoxHome, getTrayHomes, cameraSpec, SLEIGH_HOME,
+    bounceSleigh, spring,
     update(dt, t) {
       keyLight.intensity = 250 + Math.sin(t * 7.1) * 12 + Math.sin(t * 13.3) * 6;
       for (const sb of stringBulbs) { const tw = 0.55 + 0.45 * Math.sin(t * 2.6 + sb.ph); sb.s.material.opacity = 0.35 + tw * 0.5; sb.b.scale.setScalar(0.85 + tw * 0.3); }
       tStar.rotation.y = t * 0.9; tStarGlow.material.opacity = 0.75 + Math.sin(t * 2.2) * 0.18;
       flame.scale.set(1, 0.9 + Math.sin(t * 12) * 0.15, 1); flameGlow.material.opacity = 0.75 + Math.sin(t * 10) * 0.12;
       candleLight.intensity = 26 + Math.sin(t * 11) * 4;
+      // 스프링 바운스(선물 적재 시 출렁)
+      spring.v += (-spring.y * 130 - spring.v * 7.5) * dt; spring.y += spring.v * dt;
       // 썰매 살랑살랑 (전시대 위에서)
-      sleigh.position.y = SLEIGH_HOME.y + 0.04 + Math.sin(t * 1.7) * 0.04;
-      sleigh.rotation.z = Math.sin(t * 1.3) * 0.015;
-      // 루돌프 코 반짝임
-      const u = sleigh.userData;
-      if (u.noseGlow) u.noseGlow.material.opacity = 0.7 + Math.sin(t * 4.5) * 0.2;
+      sleigh.position.y = SLEIGH_HOME.y + 0.04 + Math.sin(t * 1.7) * 0.04 + spring.y;
+      sleigh.rotation.z = Math.sin(t * 1.3) * 0.015 + spring.y * 0.25;
+      sleigh.rotation.x = spring.v * -0.01;
+      // 루돌프 다리 살랑·코 반짝임
+      animateReindeer(sleigh, t, 0.32);
     }
   };
 }
