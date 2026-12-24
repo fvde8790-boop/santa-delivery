@@ -1,7 +1,7 @@
 // 두 개의 3D 무대: 겨울 밤 마을(village), 산타 공방(workshop)
 import * as THREE from 'three';
 import { createHouse, createSleigh, createLamppost, SparkPool, animateReindeer } from './models.js';
-import { mulberry32, glowTexture, softDotTexture, starTexture, moonTexture, snowGroundTexture, woodTexture, nightWindowTexture, beamTexture, lerp, clamp } from './util.js';
+import { mulberry32, glowTexture, softDotTexture, starTexture, moonTexture, snowGroundTexture, woodTexture, nightWindowTexture, beamTexture, lerp, clamp, asphaltTexture } from './util.js';
 
 // 마을 집 12채 (이름·색 조합이 모두 달라요)
 export const HOUSE_DEFS = [
@@ -260,19 +260,29 @@ export function createVillage(canvas) {
     hill.rotation.y = hillRnd() * 3; scene.add(hill);
   }
 
-  // ── 도시 도로 (격자 도로 + 순환도로) ──
-  const roadMat = new THREE.MeshStandardMaterial({ color: 0x2b3350, roughness: 0.88 });
+  // ── 도시 도로 (격자 도로 + 순환도로) — v4 아스팔트 질감 ──
+  const asphaltH = asphaltTexture().clone(); asphaltH.needsUpdate = true; asphaltH.repeat.set(14, 1);
+  const asphaltV = asphaltTexture().clone(); asphaltV.needsUpdate = true; asphaltV.repeat.set(1, 14);
+  const asphaltR = asphaltTexture().clone(); asphaltR.needsUpdate = true; asphaltR.repeat.set(14, 14);
+  const roadMatH = new THREE.MeshStandardMaterial({ map: asphaltH, color: 0xb8c4e6, roughness: 0.85 });
+  const roadMatV = new THREE.MeshStandardMaterial({ map: asphaltV, color: 0xb8c4e6, roughness: 0.85 });
+  const roadMatR = new THREE.MeshStandardMaterial({ map: asphaltR, color: 0xb8c4e6, roughness: 0.85 });
   const curbMat = new THREE.MeshStandardMaterial({ color: 0xdde6f8, roughness: 0.95 });
   const ROAD_LINES = [-75, -45, -15, 15, 45, 75];
   for (const p of ROAD_LINES) {
-    const hr = new THREE.Mesh(new THREE.BoxGeometry(168, 0.08, 5.4), roadMat); hr.position.set(0, 0.06, p); scene.add(hr);
-    const vr = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.08, 168), roadMat); vr.position.set(p, 0.06, 0); scene.add(vr);
+    const hr = new THREE.Mesh(new THREE.BoxGeometry(168, 0.08, 5.4), roadMatH); hr.position.set(0, 0.06, p); scene.add(hr);
+    const vr = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.08, 168), roadMatV); vr.position.set(p, 0.06, 0); scene.add(vr);
+    // 중앙선 점선
+    for (let k = -7; k <= 7; k++) {
+      const hdash = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.02, 0.22), new THREE.MeshBasicMaterial({ color: 0xf3d58a, transparent: true, opacity: 0.55 })); hdash.position.set(k * 10.5, 0.105, p); scene.add(hdash);
+      const vdash = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.02, 4.2), new THREE.MeshBasicMaterial({ color: 0xf3d58a, transparent: true, opacity: 0.55 })); vdash.position.set(p, 0.105, k * 10.5); scene.add(vdash);
+    }
     for (const side of [-1, 1]) {
       const hc = new THREE.Mesh(new THREE.BoxGeometry(168, 0.14, 0.55), curbMat); hc.position.set(0, 0.07, p + side * 3.0); scene.add(hc);
       const vc = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 168), curbMat); vc.position.set(p + side * 3.0, 0.07, 0); scene.add(vc);
     }
   }
-  const ringRoad = new THREE.Mesh(new THREE.RingGeometry(83.5, 88.8, 72), roadMat); ringRoad.rotation.x = -Math.PI / 2; ringRoad.position.y = 0.062; scene.add(ringRoad);
+  const ringRoad = new THREE.Mesh(new THREE.RingGeometry(83.5, 88.8, 72), roadMatR); ringRoad.rotation.x = -Math.PI / 2; ringRoad.position.y = 0.062; scene.add(ringRoad);
   const ringCurbIn = new THREE.Mesh(new THREE.RingGeometry(82.9, 83.6, 72), curbMat); ringCurbIn.rotation.x = -Math.PI / 2; ringCurbIn.position.y = 0.07; scene.add(ringCurbIn);
   const ringCurbOut = new THREE.Mesh(new THREE.RingGeometry(88.7, 89.4, 72), curbMat); ringCurbOut.rotation.x = -Math.PI / 2; ringCurbOut.position.y = 0.07; scene.add(ringCurbOut);
   // 중앙 광장

@@ -4,8 +4,9 @@ import * as THREE from 'three';
 import { createVillage, createWorkshop } from './world.js';
 import { createSleigh, createWrapBox, createPatternGift, SparkPool, animateReindeer } from './models.js';
 import { SantaAudio } from './audio.js';
-import { createInterior } from './interior.js';
+import { createInterior, ROOM_THEMES } from './interior.js';
 import { createCutscene } from './cutscene.js';
+import { buildLetter, giftById, WISH_LETTERS } from './letters.js';
 import { clamp, lerp, angleDiff, easeOutBack, easeOutCubic, easeInOutQuad, PAPER_DEFS, drawPattern, paperTexture, mulberry32, chevronTexture, glowTexture } from './util.js';
 
 // ── 상수 ──
@@ -17,20 +18,27 @@ const RIBBON_COLORS = [
   { name: '하늘', hex: '#5ad1ff' }, { name: '분홍', hex: '#ff5fa2' }
 ];
 const CHILD_NAMES = ['민준', '서연', '지우', '하은', '도윤', '시우', '지아', '예준', '수아', '유나', '은우', '하린', '준서', '아린', '시윤', '다온', '예린', '건우', '소율', '이안'];
-const WISHES = ['곰돌이 인형', '레고 블록', '그림책', '공룡 피규어', '퍼즐', '로봇 장난감', '인형의 집', '축구공', '미술 세트', '자전거', '주방 놀이', '보드게임'];
+// v4: 아이마다 피부톤·머리 스타일·머리색·잠옷·이불·인형이 모두 달라요
 const CHILD_STYLES = [
-  { hair: '#3b2a20', blanket: '#5b8def', wall: '#efd9c2' },
-  { hair: '#6b4428', blanket: '#f08a9b', wall: '#f3e2e6' },
-  { hair: '#1f1f2b', blanket: '#59b98a', wall: '#e9f1e6' },
-  { hair: '#8a5a2b', blanket: '#f0b24a', wall: '#f5ecd9' },
-  { hair: '#4a3728', blanket: '#9b7be0', wall: '#efe6f8' }
+  { skin: '#f6c9a4', hair: '#3b2a20', hairStyle: 'bob', pajama: '#5b8def', pajamaKind: 'stars', blanket: '#5b8def', blanketKind: 'knit', plush: 'bear' },
+  { skin: '#eab88f', hair: '#5a3a22', hairStyle: 'pigtails', pajama: '#f08a9b', pajamaKind: 'dots', blanket: '#f4a6c8', blanketKind: 'quilt', plush: 'bunny' },
+  { skin: '#f9d7b8', hair: '#1f1f2b', hairStyle: 'short', pajama: '#59b98a', pajamaKind: 'stripes', blanket: '#7ed6a5', blanketKind: 'plaid', plush: 'star' },
+  { skin: '#c98e63', hair: '#2a1b12', hairStyle: 'curly', pajama: '#f0b24a', pajamaKind: 'plain', blanket: '#ffd166', blanketKind: 'knit', plush: 'cat' },
+  { skin: '#f2c09a', hair: '#7a4a24', hairStyle: 'buns', pajama: '#9b7be0', pajamaKind: 'stars', blanket: '#b79ce0', blanketKind: 'quilt', plush: 'bear' },
+  { skin: '#8d5a3b', hair: '#141216', hairStyle: 'cap', pajama: '#5ad1ff', pajamaKind: 'dots', blanket: '#63c7f0', blanketKind: 'knit', plush: 'bunny' },
+  { skin: '#ffdcc2', hair: '#c78b4e', hairStyle: 'bob', pajama: '#ff8c69', pajamaKind: 'stripes', blanket: '#ff9f80', blanketKind: 'plaid', plush: 'star' },
+  { skin: '#e8b48e', hair: '#4a2c18', hairStyle: 'pigtails', pajama: '#3a86ff', pajamaKind: 'plain', blanket: '#6fa8ff', blanketKind: 'knit', plush: 'cat' },
+  { skin: '#d9a074', hair: '#2f2f3a', hairStyle: 'short', pajama: '#2aa876', pajamaKind: 'stars', blanket: '#59c99a', blanketKind: 'quilt', plush: 'bear' },
+  { skin: '#f6c9a4', hair: '#a0522d', hairStyle: 'curly', pajama: '#e63946', pajamaKind: 'plain', blanket: '#ff6b6b', blanketKind: 'plaid', plush: 'bunny' }
 ];
-const PREP_ROUND_PAPER_GAIN = 80, PREP_ROUND_RIBBON_GAIN = 80;
+const PET_PATTERN = ['cat', 'dog', null, 'cat', null, 'dog', null];
+const PREP_ROUND_PAPER_GAIN = 80, PREP_ROUND_RIBBON_GAIN = 80, LETTER_GAIN = 60, LETTER_WRONG_PENALTY = 10;
 
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const dispName = name => `${name}${(name.charCodeAt(name.length - 1) - 0xac00) % 28 > 0 ? '이' : '가'}`;
+const josaEul = word => { const c = word.charCodeAt(word.length - 1); return (c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 > 0) ? '을' : '를'; };
 
 // ── DOM ──
 const els = {
@@ -44,7 +52,8 @@ const els = {
   hudDel: $('hud-delivery'), delScore: $('delScore'), delHouses: $('delHouses'), delCombo: $('delCombo'), delTimer: $('delTimer'),
   compass: $('compass'), compassTrack: $('compassTrack'), targetGuide: $('targetGuide'), aimPrompt: $('aimPrompt'), delFloat: $('delFloat'), delToast: $('delToast'),
   radar: $('radar'), boostBar: $('boostBar'), boostHint: $('boostHint'),
-  hudInt: $('hud-interior'), intHouse: $('intHouse'), intWish: $('intWish'), intCombo: $('intCombo'), intPrompt: $('intPrompt'), intHint: $('intHint'), intFloat: $('intFloat'),
+  hudInt: $('hud-interior'), intHouse: $('intHouse'), intWish: $('intWish'), intCombo: $('intCombo'), intPrompt: $('intPrompt'), intHint: $('intHint'), intFloat: $('intFloat'), intToast: $('intToast'),
+  letterOverlay: $('letterOverlay'), lcHouse: $('lcHouse'), lcText: $('lcText'), lcSign: $('lcSign'), lcStamp: $('lcStamp'), lcFeedback: $('lcFeedback'), lcGifts: $('lcGifts'), lcStars: $('lcStars'),
   touchControls: $('touchControls'), boostBtn: $('boostBtn'), dropBtn: $('dropBtn'), dropBtnIcon: $('dropBtnIcon'), dropBtnLabel: $('dropBtnLabel'),
   banner: $('banner'), bannerTitle: $('bannerTitle'), bannerSub: $('bannerSub'),
   rcTitle: $('rcTitle'), rcSub: $('rcSub'), rcTotal: $('rcTotal'), rcPrep: $('rcPrep'), rcDeliv: $('rcDeliv'), rcCombo: $('rcCombo'), rcTime: $('rcTime'),
@@ -60,7 +69,7 @@ const G = {
   prep: null, del: null, interior: null, result: null,
   registered: false, registeredRank: null, entering: false, depart: null, fw: { t: 0, next: 0 },
   lbReturn: 'title', lbOpen: false, hoverIdx: -1,
-  cutscene: null, lookDrag: null, fpvLook: { yaw: 0, pitch: 0, dragging: false }, lastEntryType: null
+  cutscene: null, lookDrag: null, fpvLook: { yaw: 0, pitch: 0, dragging: false }, lastEntryType: null, letterPickBusy: false
 };
 const keys = new Set();
 const touch = { left: false, right: false, up: false, down: false, boost: false };
@@ -234,6 +243,12 @@ function onKeyDown(e) {
   if (G.state === 'title') { if (e.code === 'Enter' && document.activeElement !== els.nickTitle) els.btnStart.click(); return; }
   if (e.code === 'KeyV') { e.preventDefault(); toggleView(); return; }
   if (G.state === 'prep') {
+    if (G.prep && G.prep.stage === 'letter') {
+      if (e.code === 'Digit1' || e.code === 'Numpad1') resolveLetterPick(0);
+      else if (e.code === 'Digit2' || e.code === 'Numpad2') resolveLetterPick(1);
+      else if (e.code === 'Digit3' || e.code === 'Numpad3') resolveLetterPick(2);
+      return;
+    }
     if (e.code === 'Digit1' || e.code === 'Numpad1') keyPick(0);
     else if (e.code === 'Digit2' || e.code === 'Numpad2') keyPick(1);
     else if (e.code === 'Digit3' || e.code === 'Numpad3') keyPick(2);
@@ -279,7 +294,7 @@ function hideDragRing() { els.dragRing.classList.add('hidden'); }
 function onCanvasPointerDown(e) {
   // 1) 1단계: 직접 드래그 포장
   if (G.state === 'prep' && G.prep) {
-    const P = G.prep; if (P.locked || P.paperAnim || P.bowAnim) return;
+    const P = G.prep; if (P.locked || P.paperAnim || P.bowAnim || P.stage === 'letter') return;
     const px = e.clientX, py = e.clientY;
     if (P.stage === 'paper' && P.substep === 'pick') {
       const it = pickTrayItem(px, py, 'paper');
@@ -465,8 +480,23 @@ function pickSpreadTargets(n) {
 function buildTargets() {
   const n = TARGET_MIN + Math.floor(Math.random() * (TARGET_MAX - TARGET_MIN + 1));
   const idxs = pickSpreadTargets(n);
-  const names = shuffle(CHILD_NAMES.slice()), wishes = shuffle(WISHES.slice());
-  return idxs.map((houseIdx, k) => ({ houseIdx, child: names[k % names.length], wish: wishes[k % wishes.length], styleIdx: Math.floor(Math.random() * CHILD_STYLES.length) }));
+  const names = shuffle(CHILD_NAMES.slice());
+  const wishIdxs = shuffle(WISH_LETTERS.map((_, i) => i));
+  const themes = shuffle(ROOM_THEMES.map((_, i) => i));
+  const styles = shuffle(CHILD_STYLES.map((_, i) => i));
+  const pets = shuffle(PET_PATTERN.slice());
+  return idxs.map((houseIdx, k) => {
+    const wishIdx = wishIdxs[k % wishIdxs.length];
+    const gift = giftById(WISH_LETTERS[wishIdx % WISH_LETTERS.length].gift);
+    const styleIdx = styles[k % styles.length];
+    const child = names[k % names.length];
+    const pet = pets[k % pets.length];
+    const themeIdx = themes[k % themes.length];
+    return {
+      houseIdx, child, wish: gift.name, giftEmoji: gift.emoji, wishIdx, wishVariant: Math.floor(Math.random() * 2),
+      styleIdx, themeIdx, themeName: ROOM_THEMES[themeIdx].name, pet, family: k % 3 === 1
+    };
+  });
 }
 function makeOptions(correct, total) {
   const others = []; for (let i = 0; i < total; i++) if (i !== correct) others.push(i);
@@ -475,13 +505,15 @@ function makeOptions(correct, total) {
 function makeOrders(targets) {
   return targets.map(t => {
     const paper = Math.floor(Math.random() * PAPER_DEFS.length), ribbon = Math.floor(Math.random() * RIBBON_COLORS.length);
-    return { ...t, paper, ribbon, paperOpts: makeOptions(paper, PAPER_DEFS.length), ribbonOpts: makeOptions(ribbon, RIBBON_COLORS.length) };
+    const letter = buildLetter(t.wishIdx, t.child, t.wishVariant, shuffle);
+    return { ...t, paper, ribbon, letter, paperOpts: makeOptions(paper, PAPER_DEFS.length), ribbonOpts: makeOptions(ribbon, RIBBON_COLORS.length) };
   });
 }
 
 function newPrepState() {
   return {
-    targets: [], orders: [], round: 0, stage: 'paper', substep: 'pick',
+    targets: [], orders: [], round: 0, stage: 'letter', substep: 'letter',
+    letter: null, letterSolved: false,
     score: 0, combo: 0, maxCombo: 0, correctSteps: 0, wrongSteps: 0,
     startTime: 0, orderStart: 0, locked: false,
     box: null, tray: [], flying: [], stackGifts: [], sleighHits: [],
@@ -552,11 +584,110 @@ function startPrep() {
   els.aimPrompt.classList.add('hidden'); els.prepPrompt.classList.add('hidden'); els.touchControls.classList.add('hidden');
   els.delToast.classList.remove('show'); els.toast.classList.remove('show');
   els.cutCaption.classList.add('hidden');
+  els.letterOverlay.classList.add('hidden');
   updateViewBtn();
   P.startTime = performance.now();
   updatePrepHud();
-  showBanner('🎁 선물 포장 시작!', `직접 끌어서 싸요! 포장지 → 덮개 접기 → 리본 → 썰매에 싣기`, 1900);
+  showBanner('💌 편지가 도착했어요!', `편지를 읽고 딱 맞는 선물을 골라요!`, 1500);
   spawnOrderRound();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// v4: 편지 읽고 딱 맞는 선물 고르기
+// ═══════════════════════════════════════════════════════════════════════════
+function highlightLetterHints(keywords) {
+  const L = G.prep && G.prep.letter; if (!L || !els.lcText) return;
+  let html = L.body;
+  for (const kw of keywords || []) {
+    if (kw && html.indexOf(kw) >= 0) html = html.split(kw).join(`<mark class="hint">${kw}</mark>`);
+  }
+  els.lcText.innerHTML = html;
+}
+function spawnLetterStars() {
+  if (!els.lcStars) return;
+  els.lcStars.innerHTML = '';
+  const chars = ['✨', '⭐', '🌟', '✨', '💫', '⭐', '✨', '🌟'];
+  for (let i = 0; i < chars.length; i++) {
+    const s = document.createElement('span');
+    s.className = 'lc-star'; s.textContent = chars[i];
+    s.style.left = `${8 + Math.random() * 84}%`; s.style.top = `${8 + Math.random() * 70}%`;
+    s.style.animationDelay = `${i * 60}ms`;
+    els.lcStars.appendChild(s);
+  }
+}
+function showLetterOverlay(order) {
+  const L = order.letter;
+  G.letterPickBusy = false;
+  els.letterOverlay.classList.remove('hidden', 'open', 'solved');
+  els.lcHouse.textContent = `${order.child}네 집 · ${order.themeName || ROOM_THEMES[order.themeIdx % ROOM_THEMES.length].name}`;
+  els.lcText.textContent = L.body;
+  els.lcSign.textContent = L.sign;
+  els.lcFeedback.textContent = ''; els.lcFeedback.className = 'lc-feedback';
+  els.lcStamp.classList.remove('show');
+  els.lcStars.innerHTML = '';
+  els.lcGifts.innerHTML = '';
+  L.options.forEach((o, i) => {
+    const b = document.createElement('button');
+    b.className = 'gift-opt'; b.type = 'button'; b.dataset.idx = String(i);
+    const em = document.createElement('span'); em.className = 'go-emoji'; em.textContent = o.emoji;
+    const nm = document.createElement('span'); nm.className = 'go-name'; nm.textContent = o.name;
+    const ky = document.createElement('span'); ky.className = 'go-key'; ky.textContent = String(i + 1);
+    b.append(em, nm, ky);
+    b.addEventListener('click', () => resolveLetterPick(i));
+    els.lcGifts.appendChild(b);
+  });
+  void els.letterOverlay.offsetWidth;
+  requestAnimationFrame(() => els.letterOverlay.classList.add('open'));
+  setTimeout(() => { if (G.state === 'prep' && G.prep && G.prep.stage === 'letter') els.letterOverlay.classList.add('open'); }, 70);
+  audio.sfx('hover');
+}
+function resolveLetterPick(i) {
+  const P = G.prep; if (!P || P.stage !== 'letter' || P.letterSolved || G.letterPickBusy) return;
+  const L = P.letter; const o = L.options[i]; if (!o) return;
+  const order = P.orders[P.round];
+  if (!o.correct) {
+    P.wrongSteps++; P.score = Math.max(0, P.score - LETTER_WRONG_PENALTY);
+    audio.sfx('wrong');
+    highlightLetterHints(L.keywords);
+    const btn = els.lcGifts.querySelector(`.gift-opt[data-idx="${i}"]`);
+    if (btn) { btn.classList.add('wrong'); setTimeout(() => btn.classList.remove('wrong'), 650); }
+    els.lcFeedback.textContent = '💭 편지를 다시 읽어 볼까? 힌트 단어를 색칠해 두었어요!';
+    els.lcFeedback.className = 'lc-feedback bad';
+    showFloat(els.comboFloat, `-${LETTER_WRONG_PENALTY}  앗, 다시 읽어 봐요!`, 'bad');
+    els.lcText.classList.remove('shake'); void els.lcText.offsetWidth; els.lcText.classList.add('shake');
+    updatePrepHud();
+    return;
+  }
+  P.letterSolved = true; G.letterPickBusy = true;
+  P.correctSteps++; P.combo++; P.maxCombo = Math.max(P.maxCombo, P.combo);
+  const gain = LETTER_GAIN + Math.min(40, (P.combo - 1) * 8);
+  P.score += gain;
+  audio.sfx('combo', { combo: P.combo }); audio.sfx('bell');
+  const btn = els.lcGifts.querySelector(`.gift-opt[data-idx="${i}"]`);
+  if (btn) btn.classList.add('correct');
+  els.lcStamp.classList.add('show');
+  els.lcFeedback.textContent = `🎉 정답! ${o.emoji} ${o.name} — ${order.child}의 소원을 찾았어요!`;
+  els.lcFeedback.className = 'lc-feedback good';
+  els.letterOverlay.classList.add('solved');
+  spawnLetterStars();
+  showFloat(els.comboFloat, `+${gain} 보너스! ${o.emoji} ${o.name}`, 'good');
+  showToast(els.toast, `${o.emoji} ${o.name}${josaEul(o.name)} 상자에 담았어요! 이제 포장지를 골라요 🎁`, true, 1700);
+  updatePrepHud();
+  setTimeout(() => { G.letterPickBusy = false; startPaperStage(); }, 760);
+}
+function startPaperStage() {
+  const P = G.prep; if (!P || P.stage !== 'letter') return;
+  const order = P.orders[P.round];
+  els.letterOverlay.classList.add('hidden');
+  els.orderCard.classList.remove('hidden');
+  els.orderCard.classList.remove('swap'); void els.orderCard.offsetWidth; els.orderCard.classList.add('swap');
+  if (P.box) { P.box.visible = true; P.box.userData.born = performance.now(); P.box.scale.setScalar(0.01); }
+  P.stage = 'paper'; P.substep = 'pick'; P.locked = false; P.drag = null;
+  P.orderStart = performance.now();
+  spawnTray('paper', order.paperOpts, order.paper);
+  setOrderHint('paper'); els.ocHint.dataset.step = 'paper';
+  updateOrderCard(order);
+  updatePrepHud();
 }
 
 // ── 가이드 오브젝트 (드래그 안내 링 · 화살표 · 썰매 드롭존) ──
@@ -640,22 +771,23 @@ function spawnOrderRound() {
   if (P.box) { workshop.scene.remove(P.box); disposeDeep(P.box); P.box = null; }
   for (const it of P.tray) { workshop.scene.remove(it); disposeDeep(it); } P.tray = [];
   P.paperAnim = null; P.bowAnim = null; P.foldDoneAt = 0;
-  P.stage = 'paper'; P.substep = 'pick'; P.locked = false; P.drag = null;
+  // v4: 먼저 편지를 읽고 선물을 고르는 단계부터!
+  P.stage = 'letter'; P.substep = 'letter'; P.locked = true; P.drag = null; P.letterSolved = false;
+  P.letter = order.letter;
   P.ribbonWrap = { hDone: false, vDone: false, hProg: 0, vProg: 0, hTarget: 0, vTarget: 0, threshold: 80, bowT: 0 };
   const home = workshop.getBoxHome();
   P.box = createWrapBox(1.3);
   P.box.position.copy(home); P.box.scale.setScalar(0.01); P.box.userData.born = performance.now();
-  P.box.userData.home = home.clone();
+  P.box.userData.home = home.clone(); P.box.visible = false;
   workshop.scene.add(P.box);
   P.flaps = P.box.userData.flaps; for (const f of P.flaps) { f.done = false; f.fold = 0; f.anim = null; f.arrow = null; f.ph = 0; }
   buildGuides(P);
-  spawnTray('paper', order.paperOpts, order.paper);
-  setOrderHint('paper'); els.ocHint.dataset.step = 'paper';
   P.orderStart = performance.now();
-  els.prepPrompt.classList.add('hidden');
+  els.prepPrompt.classList.add('hidden'); els.toast.classList.remove('show');
+  showLetterOverlay(order);
+  els.orderCard.classList.add('hidden');
   updateOrderCard(order);
   updatePrepHud();
-  els.orderCard.classList.remove('swap'); void els.orderCard.offsetWidth; els.orderCard.classList.add('swap');
 }
 
 function makePaperCard(val, idx) {
@@ -926,6 +1058,8 @@ function finishPrep() {
   P.boostMax = 100 + (P.accuracy >= 0.92 ? 50 : P.accuracy >= 0.8 ? 25 : 0);
   P.score += P.accBonus;
   clearGuides(P);
+  P.letter = null; P.letterSolved = false;
+  els.letterOverlay.classList.add('hidden');
   updatePrepHud();
   G.state = 'departing'; G.depart = { t: 0, burst: 0 };
   els.orderCard.classList.add('hidden'); els.prepPrompt.classList.add('hidden'); els.toast.classList.remove('show');
@@ -952,7 +1086,7 @@ function enterDelivery() {
   const P = G.prep;
   // 입장 방식(굴뚝/창문)을 골고루 섞는다 — 시작은 랜덤, 이후 번갈아(연속 같은 방식 방지)
   const startType = G.lastEntryType === 'chimney' ? 'window' : G.lastEntryType === 'window' ? 'chimney' : (Math.random() < 0.5 ? 'chimney' : 'window');
-  const targets = P.orders.map((o, k) => ({ houseIdx: o.houseIdx, child: o.child, wish: o.wish, styleIdx: o.styleIdx, order: o, done: false, entryType: k % 2 === 0 ? startType : (startType === 'chimney' ? 'window' : 'chimney') }));
+  const targets = P.orders.map((o, k) => ({ houseIdx: o.houseIdx, child: o.child, wish: o.wish, giftEmoji: o.giftEmoji, styleIdx: o.styleIdx, themeIdx: o.themeIdx, themeName: o.themeName, pet: o.pet, family: o.family, order: o, done: false, entryType: k % 2 === 0 ? startType : (startType === 'chimney' ? 'window' : 'chimney') }));
   const D = {
     pos: new THREE.Vector3(0, 28, 0), yaw: 0, pitch: 0, roll: 0, speed: 26,
     timeLeft: MAX_DELIVERY_TIME, score: 0, combo: 0, maxCombo: 0, delivered: 0,
@@ -1114,15 +1248,18 @@ async function beginInteriorFromCutscene(cs) {
   const D = G.del; const tgt = cs.target; const houseIdx = cs.houseIdx;
   const h = village.houses[houseIdx];
   cutscene.reset(); G.cutscene = null;
-  G.interior = { houseIdx, child: tgt.child, wish: tgt.wish, order: tgt.order, enteredAt: performance.now(), placed: false, inZone: false, wasInZone: false, exiting: false, autoExitAt: 0, entryType: cs.type };
+  const theme = ROOM_THEMES[((tgt.themeIdx || 0) % ROOM_THEMES.length + ROOM_THEMES.length) % ROOM_THEMES.length];
+  G.interior = { houseIdx, child: tgt.child, wish: tgt.wish, giftEmoji: tgt.giftEmoji, themeName: theme.name, themeId: theme.id, pet: tgt.pet || null, family: !!tgt.family, styleIdx: tgt.styleIdx, order: tgt.order, enteredAt: performance.now(), placed: false, inZone: false, wasInZone: false, exiting: false, autoExitAt: 0, entryType: cs.type };
   const sty = CHILD_STYLES[tgt.styleIdx % CHILD_STYLES.length];
-  interior.enter({ wall: sty.wall, blanket: sty.blanket, hair: sty.hair, landing: cs.type, paper: tgt.order.paper, ribbon: RIBBON_COLORS[tgt.order.ribbon].hex });
+  interior.enter({ themeIdx: tgt.themeIdx || 0, child: sty, pet: tgt.pet || null, family: !!tgt.family, landing: cs.type, paper: tgt.order.paper, ribbon: RIBBON_COLORS[tgt.order.ribbon].hex });
   interior.resize(window.innerWidth / window.innerHeight);
   G.state = 'interior';
   els.hudDel.classList.add('hidden'); els.aimPrompt.classList.add('hidden'); els.dropBtn.classList.remove('ready');
   els.hudInt.classList.remove('hidden');
-  els.intHouse.textContent = `🏠 ${tgt.child}네 집 · ${h.name}`;
-  els.intWish.textContent = tgt.wish;
+  const petText = tgt.pet === 'cat' ? '와 고양이' : tgt.pet === 'dog' ? '와 강아지' : (tgt.family ? '와 가족' : '');
+  els.intHouse.textContent = `🏠 ${tgt.child}네 ${theme.name} · 잠자는 ${tgt.child}${petText}`;
+  els.intWish.textContent = `${tgt.giftEmoji || '🎁'} ${tgt.wish}`;
+  els.intToast.classList.remove('show'); els.intToast.textContent = ''; void h;
   els.intCombo.textContent = D.combo;
   els.intPrompt.textContent = cs.type === 'chimney' ? '🧱 굴뚝에서 착지하는 중...' : '🪟 창문으로 살금 들어오는 중...';
   els.intPrompt.classList.remove('done', 'inzone');
@@ -1227,6 +1364,8 @@ function placeGift() {
   showFloat(els.intFloat, `+${gain}${fast ? ' ✨신속 배달!' : ''}${D.combo >= 2 ? ` 🔥x${D.combo}` : ''}`, 'good');
   els.intPrompt.textContent = `💤 ${dispName(I.child)}는 쿨쿨 자고 있어요... 🚪 Enter / 나가기 버튼으로 다음 집으로!`;
   els.intPrompt.classList.add('done'); els.intPrompt.classList.remove('inzone');
+  const giftName = I.wish || o.wish;
+  showToast(els.intToast, `💌 ${I.child}가 바라던 ${giftName}${josaEul(giftName)} 잘 전해줬어요!`, true, 3200);
   updateDropBtn(); updateHudDelivery();
 }
 
@@ -1325,16 +1464,16 @@ function updatePrepHud() {
   els.prepTimer.textContent = ((performance.now() - P.startTime) / 1000).toFixed(1);
   els.prepScore.textContent = P.score;
   els.prepCombo.textContent = P.combo;
-  els.prepBar.style.width = `${Math.min(100, (P.correctSteps / (P.orders.length * 3)) * 100)}%`;
+  els.prepBar.style.width = `${Math.min(100, (P.correctSteps / (P.orders.length * 4)) * 100)}%`;
   els.prepCount.textContent = `${P.loaded} / ${P.orders.length}`;
-  const chipIdx = { paper: 0, fold: 1, ribbon: 2, load: 3 };
+  const chipIdx = { letter: 0, paper: 1, fold: 2, ribbon: 3, load: 4 };
   const cur = chipIdx[P.stage] !== undefined ? chipIdx[P.stage] : 0;
   els.ocSteps.querySelectorAll('.oc-step').forEach(el => { const i = chipIdx[el.dataset.step]; el.classList.toggle('active', i === cur); el.classList.toggle('done', i < cur); });
 }
 function updateOrderCard(order) {
   const disp = dispName(order.child);
-  els.ocHouse.textContent = `${G.prep.round + 1}번째 손님 · ${order.child}네 집 (${village.houses[order.houseIdx].name})`;
-  els.ocWish.textContent = `🎁 ${disp}의 소원: ${order.wish}`;
+  els.ocHouse.textContent = `${G.prep.round + 1}번째 손님 · ${order.child}네 집 (${order.themeName || ROOM_THEMES[order.themeIdx % ROOM_THEMES.length].name})`;
+  els.ocWish.textContent = `💌 ${disp}의 소원: ${order.giftEmoji || '🎁'} ${order.wish}`;
   const ctx = els.ocPaperSwatch.getContext('2d'); drawPattern(ctx, PAPER_DEFS[order.paper], 40);
   els.ocPaperName.textContent = PAPER_DEFS[order.paper].name;
   els.ocRibSwatch.style.background = RIBBON_COLORS[order.ribbon].hex;
@@ -1512,6 +1651,7 @@ function backToTitle() {
   els.screenTitle.classList.remove('hidden'); els.touchControls.classList.add('hidden');
   els.orderCard.classList.remove('hidden');
   els.banner.classList.add('hidden'); els.cutCaption.classList.add('hidden'); hideDragRing();
+  els.letterOverlay.classList.add('hidden'); els.hudInt.classList.add('hidden'); els.intToast.classList.remove('show');
   village.titleSleigh.visible = true; village.setMode('title');
   const t8 = pickSpreadTargets(8); village.setTargets(t8);
   village.setRing(null, false); village.sparks.clear();
@@ -1898,7 +2038,17 @@ window.__santa = {
         round: P.round, total: P.orders.length, stage: P.stage, substep: P.substep, step: P.stage, score: P.score, combo: P.combo, maxCombo: P.maxCombo, correctSteps: P.correctSteps, wrongSteps: P.wrongSteps, locked: P.locked,
         prepTime: P.prepTime, accuracy: P.accuracy, loaded: P.loaded, stacked: P.stackGifts.length, flying: P.flying.length,
         anim: P.paperAnim ? P.paperAnim.phase : (P.bowAnim ? 'bow' : null), pendingStep: null, trayAll: P.tray.length,
-        order: P.orders[P.round] ? { child: P.orders[P.round].child, wish: P.orders[P.round].wish, houseIdx: P.orders[P.round].houseIdx, paper: P.orders[P.round].paper, ribbon: P.orders[P.round].ribbon, paperOpts: P.orders[P.round].paperOpts, ribbonOpts: P.orders[P.round].ribbonOpts, paperName: PAPER_DEFS[P.orders[P.round].paper].name, ribbonName: RIBBON_COLORS[P.orders[P.round].ribbon].name } : null,
+        order: P.orders[P.round] ? { child: P.orders[P.round].child, wish: P.orders[P.round].wish, giftEmoji: P.orders[P.round].giftEmoji, themeIdx: P.orders[P.round].themeIdx, themeName: P.orders[P.round].themeName, pet: P.orders[P.round].pet, family: P.orders[P.round].family, houseIdx: P.orders[P.round].houseIdx, paper: P.orders[P.round].paper, ribbon: P.orders[P.round].ribbon, paperOpts: P.orders[P.round].paperOpts, ribbonOpts: P.orders[P.round].ribbonOpts, paperName: PAPER_DEFS[P.orders[P.round].paper].name, ribbonName: RIBBON_COLORS[P.orders[P.round].ribbon].name } : null,
+        letter: P.letter ? {
+          visible: !els.letterOverlay.classList.contains('hidden'), opened: els.letterOverlay.classList.contains('open'), solved: !!P.letterSolved,
+          child: (P.orders[P.round] || {}).child || '', body: P.letter.body, sign: P.letter.sign, giftName: P.letter.giftName, emoji: P.letter.emoji, keywords: P.letter.keywords,
+          house: els.lcHouse.textContent, feedback: els.lcFeedback.textContent, feedbackClass: els.lcFeedback.className,
+          stampShown: els.lcStamp.classList.contains('show'), hintMarked: !!els.lcText.querySelector('mark.hint'),
+          options: [...els.lcGifts.querySelectorAll('.gift-opt')].map((b, i) => {
+            const r = b.getBoundingClientRect(); const o = P.letter.options[i] || {};
+            return { idx: i, name: o.name, emoji: o.emoji, correct: !!o.correct, wrong: b.classList.contains('wrong'), correctClass: b.classList.contains('correct'), x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), w: Math.round(r.width), h: Math.round(r.height) };
+          })
+        } : null,
         tray: P.tray.filter(t => t.userData.alive && !t.userData.leaving).map(t => ({ idx: t.userData.idx, kind: t.userData.kind, val: t.userData.val, correct: t.userData.correct, dragging: !!t.userData.dragging, ...toScreen(t.position.clone().add(new THREE.Vector3(0, t.userData.kind === 'paper' ? 0 : 0.4, 0)), workshop.camera) })),
         box, flaps,
         ribbonWrap: { hDone: rb.hDone, vDone: rb.vDone, hProg: r2(rb.hProg), vProg: r2(rb.vProg), threshold: Math.max(56, boxScreenInfo().r * 1.05) },
@@ -1910,7 +2060,7 @@ window.__santa = {
         ocText: els.orderCard.innerText.replace(/\s+/g, ' ').slice(0, 240),
         hintText: els.ocHint.innerText.replace(/\s+/g, ' '),
         dragRing: !els.dragRing.classList.contains('hidden') ? { p: els.dragRing.style.getPropertyValue('--p'), ready: els.dragRing.classList.contains('ready') } : null,
-        targets: P.targets.map(t => ({ houseIdx: t.houseIdx, child: t.child, wish: t.wish, name: village.houses[t.houseIdx].name }))
+        targets: P.targets.map(t => ({ houseIdx: t.houseIdx, child: t.child, wish: t.wish, giftEmoji: t.giftEmoji, themeIdx: t.themeIdx, themeName: t.themeName, pet: t.pet, family: t.family, styleIdx: t.styleIdx, name: village.houses[t.houseIdx].name }))
       };
     }
     return {
@@ -1926,7 +2076,7 @@ window.__santa = {
         pos: { x: D.pos.x, y: D.pos.y, z: D.pos.z }, yaw: D.yaw, pitch: D.pitch, roll: D.roll, speed: D.speed, inRange: !!G._inRange, nearestDist: G._nd !== undefined ? Math.round(G._nd * 10) / 10 : null,
         nearestChild: G._near ? G._near.t.child : null, nearestType: G._near ? G._near.t.entryType : null,
         aimVisible: !els.aimPrompt.classList.contains('hidden'), aimText: els.aimPrompt.textContent, guideText: els.targetGuide.textContent,
-        targets: D.targets.map(t => ({ houseIdx: t.houseIdx, child: t.child, wish: t.wish, done: t.done, entryType: t.entryType, name: village.houses[t.houseIdx].name, x: village.houses[t.houseIdx].x, z: village.houses[t.houseIdx].z })),
+        targets: D.targets.map(t => ({ houseIdx: t.houseIdx, child: t.child, wish: t.wish, giftEmoji: t.giftEmoji, styleIdx: t.styleIdx, themeIdx: t.themeIdx, themeName: t.themeName, pet: t.pet, family: t.family, done: t.done, entryType: t.entryType, name: village.houses[t.houseIdx].name, x: village.houses[t.houseIdx].x, z: village.houses[t.houseIdx].z })),
         sleighPos: { x: r2(deliverySleigh.position.x), y: r2(deliverySleigh.position.y), z: r2(deliverySleigh.position.z) },
         fpvLook: { yaw: r2(G.fpvLook.yaw), pitch: r2(G.fpvLook.pitch) },
         compass: compassDots.map((d, i) => d.style.display !== 'none' ? { i, left: d.style.left, text: d.textContent } : null).filter(Boolean)
@@ -1938,6 +2088,8 @@ window.__santa = {
         zone: { x: interior.zone.x, z: interior.zone.z, r: interior.zone.r, screen: toScreen(new THREE.Vector3(interior.zone.x, 0.3, interior.zone.z), interior.camera) },
         prompt: els.intPrompt.textContent, promptClass: els.intPrompt.className,
         intHouse: els.intHouse.textContent, intWish: els.intWish.textContent, intCombo: els.intCombo.textContent,
+        themeName: interior.theme.name, themeId: interior.theme.id, pet: I.pet || null, family: !!I.family, childStyle: CHILD_STYLES[I.styleIdx % CHILD_STYLES.length],
+        intToast: els.intToast.textContent, intToastVisible: els.intToast.classList.contains('show'),
         dropLabel: els.dropBtnLabel.textContent, dropIcon: els.dropBtnIcon.textContent
       } : null,
       houses: village.houses.map(h => ({ i: h.index, name: h.name, kind: h.kind, x: h.x, z: h.z, done: h.done, isTarget: h.isTarget })),

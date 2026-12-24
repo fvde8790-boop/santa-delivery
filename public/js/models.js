@@ -1,6 +1,6 @@
 // 3D 모델 빌더: 선물 상자, 산타 썰매+루돌프, 집, 나무, 가로등, 큰 트리, 반짝이 파티클
 import * as THREE from 'three';
-import { glowTexture, softDotTexture, giftSpriteTexture, roundIconTexture, beamTexture, paperTexture } from './util.js';
+import { glowTexture, softDotTexture, giftSpriteTexture, roundIconTexture, beamTexture, paperTexture, litWindowTexture, mulberry32 } from './util.js';
 
 const std = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0.04, ...opts });
 
@@ -273,6 +273,12 @@ export function createHouse(def, index) {
     const roof = new THREE.Mesh(prismGeometry(W + 0.9, RH, D + 0.9), roofMat); roof.position.y = H + 0.25; g.add(roof);
     const snowRoof = new THREE.Mesh(prismGeometry(W + 0.94, RH * 0.56 + 0.12, D + 0.94), snowMat); snowRoof.position.y = H + 0.25 + RH * 0.5; g.add(snowRoof);
     const eaveSnow = new THREE.Mesh(new THREE.BoxGeometry(W + 0.96, 0.14, 0.22), snowMat); eaveSnow.position.set(0, H + 0.28, D / 2 + 0.46); g.add(eaveSnow);
+    // v4: 지붕 눈 더미 — 용마루·처마에 자연스러운 둥근 눈 뭉치
+    const sr = mulberry32(13 + index * 7);
+    const ridgeY = H + 0.25 + RH * 0.62;
+    for (let i = 0; i < 5; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.5 + sr() * 0.3, 10, 7), snowMat); b.scale.set(1.25, 0.42, 1 + sr() * 0.5); b.position.set(-W * 0.36 + i * (W * 0.18), ridgeY + 0.05 + sr() * 0.06, (sr() - 0.5) * 0.5); g.add(b); }
+    for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.42 + sr() * 0.22, 9, 6), snowMat); b.scale.set(1.1, 0.45, 1.4); b.position.set(sx * (W * 0.42 + sr() * 0.2), H + 0.3, -D * 0.3 + i * D * 0.3); g.add(b); }
+    const eaveFront = new THREE.Mesh(new THREE.BoxGeometry(W * 0.9, 0.12, 0.3), snowMat); eaveFront.position.set(0, H + 0.9, D * 0.36); eaveFront.rotation.x = 0.5; g.add(eaveFront);
     const eave = new THREE.Mesh(new THREE.BoxGeometry(W + 1.0, 0.16, D + 1.0), trimMat); eave.position.y = H + 0.27; g.add(eave);
     chimneyBaseY = H + 0.25 + RH * 0.5 + chimneyH * 0.35;
   }
@@ -281,6 +287,7 @@ export function createHouse(def, index) {
   chimney.position.set(cx, chimneyBaseY, cz); g.add(chimney);
   const chimneyCap = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.2, 0.98), snowMat);
   chimneyCap.position.set(cx, chimney.position.y + chimneyH / 2 + 0.08, cz); g.add(chimneyCap);
+  const chimneyPuff = new THREE.Mesh(new THREE.SphereGeometry(0.56, 12, 8), snowMat); chimneyPuff.scale.set(1, 0.42, 1); chimneyPuff.position.set(cx, chimney.position.y + chimneyH / 2 + 0.2, cz); g.add(chimneyPuff);
   // 문
   const door = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.65, 0.14), new THREE.MeshStandardMaterial({ color: def.door || '#5c3a21', roughness: 0.75 }));
   door.position.set(-W * 0.18, 0.25 + 0.82, D / 2 + 0.04); g.add(door);
@@ -288,8 +295,10 @@ export function createHouse(def, index) {
   knob.position.set(-W * 0.18 + 0.28, 1.1, D / 2 + 0.13); g.add(knob);
   const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.07, 8, 16), new THREE.MeshStandardMaterial({ color: '#2e8b57', roughness: 0.8 }));
   wreath.position.set(-W * 0.18, 1.55, D / 2 + 0.13); g.add(wreath);
-  // 창문 (따뜻한 황금빛 발광)
-  const winMat = new THREE.MeshStandardMaterial({ color: '#ffe1a1', emissive: '#ffb347', emissiveIntensity: 1.9, roughness: 0.4 });
+  // 창문 (v4: 따뜻한 불빛 + 커튼 실루엣 텍스처 발광)
+  const curtainPal = ['#c0392b', '#2e8b57', '#c9a7f0', '#e8b04a', '#3a86ff', '#d97706', '#b5179e', '#0f766e'];
+  const winTex = litWindowTexture(curtainPal[index % curtainPal.length], index % 3 === 0 ? '#ffe0a0' : '#ffd27a');
+  const winMat = new THREE.MeshStandardMaterial({ color: '#fff6dd', map: winTex, emissive: '#ffe2b0', emissiveMap: winTex, emissiveIntensity: 1.55, roughness: 0.4 });
   const frameMat = new THREE.MeshStandardMaterial({ color: def.trim || '#7a4a26', roughness: 0.6 });
   const glowTex = glowTexture('rgba(255,225,150,0.95)', 'rgba(255,170,70,0.5)');
   const windowGlows = [];
@@ -408,12 +417,18 @@ export function createLamppost(glowTex) {
   const dark = new THREE.MeshStandardMaterial({ color: '#2c2f3d', roughness: 0.6, metalness: 0.5 });
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 5.4, 8), dark); pole.position.y = 2.7; g.add(pole);
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.4, 8), dark); base.position.y = 0.2; g.add(base);
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), new THREE.MeshBasicMaterial({ color: '#ffe6a8' })); lamp.position.y = 5.6; g.add(lamp);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.05, 6, 12), new THREE.MeshStandardMaterial({ color: '#f6c14b', metalness: 0.7, roughness: 0.35 })); ring.rotation.x = Math.PI / 2; ring.position.y = 5.1; g.add(ring);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), new THREE.MeshBasicMaterial({ color: '#ffe6a8', toneMapped: false })); lamp.position.y = 5.6; g.add(lamp);
   const cap = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.35, 8), dark); cap.position.y = 5.98; g.add(cap);
   const snow = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), new THREE.MeshStandardMaterial({ color: '#eef3ff', roughness: 0.95 })); snow.scale.set(1, 0.42, 1); snow.position.y = 6.14; g.add(snow);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.85, depthWrite: false }));
-  glow.scale.set(4.4, 4.4, 1); glow.position.y = 5.6; g.add(glow);
-  g.userData = { glow };
+  glow.scale.set(5.2, 5.2, 1); glow.position.y = 5.6; g.add(glow);
+  // v4: 가로등 부드러운 볼륨 콘 + 바닥 빛 풀
+  const coneMat = new THREE.MeshBasicMaterial({ map: beamTexture('rgba(255,220,150,0.0)', 'rgba(255,210,130,0.10)', 'rgba(255,200,110,0.22)'), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(2.6, 5.2, 18, 1, true), coneMat); cone.position.y = 2.95; g.add(cone);
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 7.2), new THREE.MeshBasicMaterial({ map: glowTex, color: '#ffd28a', transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  pool.rotation.x = -Math.PI / 2; pool.position.y = 0.09; g.add(pool);
+  g.userData = { glow, pool };
   return g;
 }
 
@@ -616,7 +631,10 @@ export function createSantaWalker() {
   for (const sx of [-0.17, 0.17]) {
     const lg = new THREE.Group(); lg.position.set(sx, 0.62, 0);
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.12, 0.55, 10), redDark); leg.position.y = -0.27; lg.add(leg);
+    const trouserFur = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.035, 6, 12), white); trouserFur.rotation.x = Math.PI / 2; trouserFur.position.y = -0.5; lg.add(trouserFur);
     const boot = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.46), black); boot.position.set(0, -0.62, 0.08); lg.add(boot);
+    const bootCuff = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.95), white); bootCuff.scale.z = 0.32; bootCuff.position.set(0, -0.52, 0.04); lg.add(bootCuff);
+    const bootBuckle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.07, 0.03), gold); bootBuckle.position.set(0.08, -0.62, 0.315); lg.add(bootBuckle);
     body.add(lg); legs.push(lg);
   }
   // 허리 피벗(상체) — 상체를 앞으로 숙이는 연출용
@@ -625,23 +643,35 @@ export function createSantaWalker() {
   const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.45, 0.82, 14), red); torso.position.y = Y(1.03); upper.add(torso);
   const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.395, 0.42, 0.13, 14), black); belt.position.y = Y(0.92); upper.add(belt);
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.15, 0.06), gold); buckle.position.set(0, Y(0.92), 0.42); upper.add(buckle);
+  const buckleIn = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.075, 0.07), black); buckleIn.position.set(0, Y(0.92), 0.425); upper.add(buckleIn);
+  // v4: 코트 자락 털 트림 + 단추
+  const hemFur = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.065, 8, 20), white); hemFur.rotation.x = Math.PI / 2; hemFur.position.y = Y(0.655); upper.add(hemFur);
+  for (const by of [0.78, 1.02, 1.24]) { const btn = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), gold); btn.position.set(0, Y(by), 0.395); upper.add(btn); }
   const arms = []; const mitts = [];
   for (const sx of [-0.4, 0.4]) {
     const ag = new THREE.Group(); ag.position.set(sx, Y(1.32), 0);
     const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, 0.62, 10), red); arm.position.y = -0.3; ag.add(arm);
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.042, 6, 12), white); cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.58; ag.add(cuff);
     const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), white); mitt.position.y = -0.65; ag.add(mitt);
+    const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 5), white); thumb.position.set(sx > 0 ? -0.08 : 0.08, -0.62, 0.05); ag.add(thumb);
     ag.rotation.z = sx > 0 ? -0.18 : 0.18; upper.add(ag); arms.push(ag); mitts.push(mitt);
   }
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 12), skin); head.position.y = Y(1.72); upper.add(head);
   const nose = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), std('#e89a7a', { roughness: 0.6 })); nose.position.set(0, Y(1.69), 0.265); upper.add(nose);
-  for (const sx of [-0.09, 0.09]) { const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), black); eye.position.set(sx, Y(1.77), 0.245); upper.add(eye); }
+  for (const sx of [-0.09, 0.09]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), black); eye.position.set(sx, Y(1.77), 0.245); upper.add(eye);
+    const brow = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), white); brow.scale.set(1.3, 0.45, 0.5); brow.position.set(sx, Y(1.84), 0.235); upper.add(brow);
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), new THREE.MeshStandardMaterial({ color: '#ff9db0', roughness: 0.7, transparent: true, opacity: 0.62 })); cheek.scale.set(1, 0.7, 0.5); cheek.position.set(sx * 2.1, Y(1.68), 0.19); upper.add(cheek);
+  }
   const beard = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), white); beard.scale.set(1.02, 1.3, 0.72); beard.position.set(0, Y(1.5), 0.16); upper.add(beard);
   for (const sx of [-0.09, 0.09]) { const mo = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), white); mo.scale.set(1.35, 0.6, 0.7); mo.position.set(sx, Y(1.61), 0.26); upper.add(mo); }
   // 모자 묶음(끄덕임 애니메이션용 피벗: 목덜미 기준)
   const hatGrp = new THREE.Group(); hatGrp.position.set(0, Y(1.8), -0.02); upper.add(hatGrp);
   const hat = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.68, 14), red); hat.position.set(0, 2.18 - 1.8, -0.04); hatGrp.add(hat);
   const brim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.088, 8, 18), white); brim.position.set(0, 1.92 - 1.8, 0); brim.rotation.x = Math.PI / 2 - 0.12; hatGrp.add(brim);
+  const hatStripe = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.04, 6, 14), white); hatStripe.position.set(0, 2.28 - 1.8, -0.13); hatStripe.rotation.x = Math.PI / 2 - 0.4; hatGrp.add(hatStripe);
   const pom = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), white); pom.position.set(0, 2.5 - 1.8, -0.25); hatGrp.add(pom);
+  const pomFluff = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), white); pomFluff.position.set(0.05, 2.54 - 1.8, -0.21); hatGrp.add(pomFluff);
   g.userData = { body, upper, legs, arms, mitts, hatGrp };
   return g;
 }
