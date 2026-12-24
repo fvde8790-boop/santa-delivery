@@ -24,7 +24,7 @@
     <div class="title-wrap">
       <div class="title-badge">🎄 MERRY CHRISTMAS EVE 🎄</div>
       <h1 class="logo">산타의<span>크리스마스 배달</span></h1>
-      <p class="tagline">공방에서 선물을 포장하고, 루돌프 썰매를 몰아<br>마을의 모든 집에 선물을 배달해요!</p>
+      <p class="tagline">공방에서 선물을 직접 포장하고, 루돌프 썰매를 몰아<br>겨울 도시의 아이들에게 선물을 배달해요!</p>
       <div class="title-form">
         <label for="nickTitle">산타 이름</label>
         <input id="nickTitle" maxlength="16" placeholder="닉네임 (예: 루돌프)" autocomplete="off" spellcheck="false">
@@ -34,8 +34,8 @@
         <button id="btnLbTitle" class="btn ghost">🏆 리더보드</button>
       </div>
       <div class="howto">
-        <span><b>1단계</b> 주문과 똑같은 선물 상자를 클릭·탭!</span>
-        <span><b>2단계</b> 썰매를 몰아 집 위에서 <kbd>Space</kbd> / 🎁 투하!</span>
+        <span><b>1단계</b> 포장지 고르고 · 리본 묶어 · 선물 직접 싸기!</span>
+        <span><b>2단계</b> 썰매를 몰아 빛기둥 집 안으로 들어가 트리 밑에 선물 놓기!</span>
       </div>
       <div class="best-line" id="titleBest">🏆 순위표 불러오는 중...</div>
     </div>
@@ -51,17 +51,24 @@
     </div>
     <div class="prep-progress">
       <div class="bar"><i id="prepBar"></i></div>
-      <span id="prepCount">0 / 12</span>
+      <span id="prepCount">0 / 6</span>
     </div>
     <div id="orderCard" class="order-card">
-      <div class="oc-house" id="ocHouse">1번 집</div>
+      <div class="oc-house" id="ocHouse">서연이의 집</div>
+      <div class="oc-wish" id="ocWish">🎁 소원: 곰돌이 인형</div>
+      <div class="oc-steps" id="ocSteps">
+        <span class="oc-step active" data-step="paper">① 포장지</span>
+        <span class="oc-step" data-step="ribbon">② 리본</span>
+        <span class="oc-step" data-step="load">③ 싣기</span>
+      </div>
       <div class="oc-gift">
-        <span class="oc-attr"><i class="swatch" id="ocBoxSwatch"></i><b id="ocBoxName">빨간</b> 상자</span>
+        <span class="oc-attr"><canvas class="swatch cv" id="ocPaperSwatch" width="40" height="40"></canvas><b id="ocPaperName">빨간 별무늬</b></span>
         <span class="plus">+</span>
         <span class="oc-attr"><i class="swatch rib" id="ocRibSwatch"></i><b id="ocRibName">금색</b> 리본</span>
       </div>
-      <div class="oc-hint">같은 선물 상자를 클릭·탭! <span class="kbdhint"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span></div>
+      <div class="oc-hint" id="ocHint">① 주문 카드와 같은 포장지를 클릭·탭! <span class="kbdhint"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span></div>
     </div>
+    <div id="prepPrompt" class="prep-prompt hidden"><button id="prepActionBtn" class="btn primary">🛷 썰매에 싣기!</button></div>
     <div id="comboFloat" class="combo-float"></div>
     <div id="toast" class="toast"></div>
   </section>
@@ -78,25 +85,39 @@
       <div class="compass" id="compass"><div class="compass-track" id="compassTrack"></div><div class="compass-needle"></div></div>
       <div class="target-guide" id="targetGuide">🏠 가장 가까운 집을 찾는 중...</div>
     </div>
-    <div id="aimPrompt" class="aim-prompt hidden">🎁 <b>Space</b> 또는 <b>투하</b> 버튼!</div>
+    <div id="aimPrompt" class="aim-prompt hidden">🚪 <b>Enter</b> 또는 <b>들어가기</b> 버튼 — 집 안으로!</div>
     <div id="delFloat" class="combo-float"></div>
     <div id="delToast" class="toast"></div>
     <canvas id="radar" width="320" height="320"></canvas>
     <div class="boost-wrap"><span>🔥 부스터</span><div class="bar"><i id="boostBar"></i></div></div>
-    <div id="touchControls" class="touch-controls hidden">
-      <div class="dpad">
-        <button class="tbtn up" data-key="up" aria-label="상승">▲</button>
-        <button class="tbtn left" data-key="left" aria-label="좌회전">◀</button>
-        <button class="tbtn down" data-key="down" aria-label="하강">▼</button>
-        <button class="tbtn right" data-key="right" aria-label="우회전">▶</button>
-      </div>
-      <div class="action-btns">
-        <button id="boostBtn" class="tbtn boost" aria-label="부스터">🔥<small>부스터</small></button>
-        <button id="dropBtn" class="tbtn drop" aria-label="선물 투하">🎁<small>투하</small></button>
-      </div>
-    </div>
-    <div id="boostHint" class="controls-hint">W/S 가속·감속 · A/D 선회 · Q/E 상승·하강 · Shift 부스터 · Space 투하</div>
+    <div id="boostHint" class="controls-hint">W/S 가속·감속 · A/D 선회 · Q/E 상승·하강 · Shift 부스터 · Enter/E 집 들어가기</div>
   </section>
+
+  <!-- ═══════════ 집 안 HUD (v2) ═══════════ -->
+  <section id="hud-interior" class="hud hidden">
+    <div class="hud-top">
+      <div class="pill"><span class="lbl" id="intHouse">🏠 서연이의 집</span></div>
+      <div class="pill wish-pill"><span class="lbl">🎁</span><b id="intWish">곰돌이 인형</b></div>
+      <div class="pill combo-pill"><span class="lbl">🔥</span><b id="intCombo">0</b></div>
+    </div>
+    <div id="intPrompt" class="int-prompt">🚶 트리 앞 빛나는 곳으로 걸어가서 선물을 놓아요!</div>
+    <div id="intHint" class="controls-hint">WASD/화살표 이동 · Space 선물 놓기 · Enter 나가기</div>
+    <div id="intFloat" class="combo-float"></div>
+  </section>
+
+  <!-- 터치 조작 버튼 (배달 비행 · 집 안 공용) -->
+  <div id="touchControls" class="touch-controls hidden">
+    <div class="dpad">
+      <button class="tbtn up" data-key="up" aria-label="앞/상승">▲</button>
+      <button class="tbtn left" data-key="left" aria-label="왼쪽">◀</button>
+      <button class="tbtn down" data-key="down" aria-label="뒤/하강">▼</button>
+      <button class="tbtn right" data-key="right" aria-label="오른쪽">▶</button>
+    </div>
+    <div class="action-btns">
+      <button id="boostBtn" class="tbtn boost" aria-label="부스터">🔥<small>부스터</small></button>
+      <button id="dropBtn" class="tbtn drop" aria-label="들어가기 / 놓기"><span id="dropBtnIcon">🚪</span><small id="dropBtnLabel">들어가기</small></button>
+    </div>
+  </div>
 
   <div id="banner" class="banner hidden">
     <div class="banner-title" id="bannerTitle"></div>
