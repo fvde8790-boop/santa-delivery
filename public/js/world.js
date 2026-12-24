@@ -181,22 +181,26 @@ function buildSnow(scene, count = 1700) {
 // ---------------------------------------------------------------------------
 // 소나무 숲 (InstancedMesh)
 // ---------------------------------------------------------------------------
-function buildForest(scene, housesXZ) {
+function buildForest(scene, housesXZ, city = false) {
   const rnd = mulberry32(31415);
   const spots = [];
-  // 집 주변과 마을 안쪽, 그리고 바깥 숲
   let tries = 0;
-  while (spots.length < 150 && tries < 2500) {
+  while (spots.length < (city ? 130 : 150) && tries < 7000) {
     tries++;
-    const a = rnd() * Math.PI * 2, r = 14 + Math.pow(rnd(), 0.7) * 106;
+    const a = rnd() * Math.PI * 2, r = (city ? 21 : 14) + Math.pow(rnd(), city ? 0.72 : 0.7) * (city ? 122 : 106);
     const x = Math.sin(a) * r, z = Math.cos(a) * r;
-    if (r < 30) continue; // 광장 주변은 비움
+    if (r < (city ? 23 : 30)) continue;
     let bad = false;
-    for (const h of housesXZ) { const dx = x - h.x, dz = z - h.z; if (dx * dx + dz * dz < 13 * 13) { bad = true; break; } }
+    if (city) {
+      if (Math.abs(r - 86.15) < 5.6) bad = true;
+      const rx = Math.abs((((x % 30) + 30) % 30) - 15), rz = Math.abs((((z % 30) + 30) % 30) - 15);
+      if (rx < 4.2 || rz < 4.2) bad = true;
+    }
+    if (!bad) for (const h of housesXZ) { const dx = x - h.x, dz = z - h.z; const lim = city ? 10.5 : 13; if (dx * dx + dz * dz < lim * lim) { bad = true; break; } }
     if (bad) continue;
     for (const s of spots) { const dx = x - s.x, dz = z - s.z; if (dx * dx + dz * dz < 5.5 * 5.5) { bad = true; break; } }
     if (bad) continue;
-    spots.push({ x, z, s: 0.75 + rnd() * 0.9, ry: rnd() * 6.28 });
+    spots.push({ x, z, s: 0.72 + rnd() * 0.9, ry: rnd() * 6.28 });
   }
   const n = spots.length;
   const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 1.3, 6); trunkGeo.translate(0, 0.65, 0);
@@ -223,122 +227,162 @@ function buildForest(scene, housesXZ) {
 }
 
 // ---------------------------------------------------------------------------
-// 마을 무대
+// 겨울 도시 무대 (v2) — 단독주택·상가·아파트 36채 + 도로·가로등·중앙 광장
 // ---------------------------------------------------------------------------
+export const HOUSE_NAMES = ['별빛 언덕', '루돌프 골목', '종소리 광장', '눈사람 마을', '촛불 거리', '구스베리 동네', '스노우볼 언덕', '진저브레드 집', '메리 골목', '반짝별 집', '겨울 숲 가장자리', '마지막 굴뚝', '호랑가시 길', '산타의 옛집', '눈꽃 내린 골목', '겨울나무 거리'];
+export const SHOP_NAMES = ['산타 베이커리', '루돌프 카페', '눈꽃 문구점', '진저 쿠키하우스', '별빛 장난감가게', '겨울꽃 집', '초코 마을 상회', '종소리 서점', '크리스마스 마트', '메리 세탁소', '반짝 찻집', '호두까기 공방'];
+export const APT_NAMES = ['별빛 아파트 A동', '달빛 아파트 B동', '눈꽃 아파트 C동', '겨울나무 아파트 D동', '종소리 아파트 E동', '촛불 아파트 F동', '반짝별 아파트 G동', '산타 아파트 H동'];
+
 export function createVillage(canvas) {
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x0c1736, 0.0046);
+  scene.fog = new THREE.FogExp2(0x0c1736, 0.0042);
   scene.background = new THREE.Color(0x050a1c);
-  const camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.5, 700);
-  camera.position.set(0, 36, 86);
+  const camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.5, 800);
+  camera.position.set(0, 40, 100);
 
-  // 조명
   const hemi = new THREE.HemisphereLight(0x8fa8ff, 0x2a3355, 1.0); scene.add(hemi);
   const amb = new THREE.AmbientLight(0x30406a, 1.0); scene.add(amb);
   const sky = buildSky(scene);
   const moonLight = new THREE.DirectionalLight(0xbcd2ff, 1.9);
   moonLight.position.copy(sky.moonDir).multiplyScalar(110); scene.add(moonLight);
 
-  // 눈밭
-  const groundMat = new THREE.MeshStandardMaterial({ map: snowGroundTexture(), color: 0xc8d5f0, roughness: 0.92, metalness: 0.0 });
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(280, 64), groundMat);
+  // ── 눈 덮인 땅 ──
+  const groundMat = new THREE.MeshStandardMaterial({ map: snowGroundTexture(), color: 0xc2d0ee, roughness: 0.92, metalness: 0.0 });
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(320, 72), groundMat);
   ground.rotation.x = -Math.PI / 2; scene.add(ground);
-  // 멀리 둥근 눈 언덕 실루엣
-  const hillMat = new THREE.MeshStandardMaterial({ color: 0xa7b9e2, roughness: 0.95 });
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0xa2b4df, roughness: 0.95 });
   const hillRnd = mulberry32(606);
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2 + hillRnd() * 0.25, r = 150 + hillRnd() * 46;
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + hillRnd() * 0.25, r = 178 + hillRnd() * 50;
     const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), hillMat);
     hill.position.set(Math.sin(a) * r, -2, Math.cos(a) * r);
-    hill.scale.set(24 + hillRnd() * 24, 4 + hillRnd() * 5, 20 + hillRnd() * 18);
+    hill.scale.set(30 + hillRnd() * 26, 5 + hillRnd() * 6, 25 + hillRnd() * 20);
     hill.rotation.y = hillRnd() * 3; scene.add(hill);
   }
-  // 광장 (살짝 밝은 원)
-  const plaza = new THREE.Mesh(new THREE.CircleGeometry(24, 48), new THREE.MeshStandardMaterial({ color: 0xdbe6fb, roughness: 0.85 }));
-  plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.03; scene.add(plaza);
-  // 은은한 얼음 호수/길 느낌의 원형 장식
-  const plazaRing = new THREE.Mesh(new THREE.RingGeometry(23.4, 24.6, 64), new THREE.MeshBasicMaterial({ color: 0x9fc0ff, transparent: true, opacity: 0.25, side: THREE.DoubleSide }));
-  plazaRing.rotation.x = -Math.PI / 2; plazaRing.position.y = 0.05; scene.add(plazaRing);
 
-  // 집 배치
-  const houses = [];
-  const rnd = mulberry32(1224);
-  const N = HOUSE_DEFS.length;
-  for (let i = 0; i < N; i++) {
-    const def = HOUSE_DEFS[i];
-    const a = (i / N) * Math.PI * 2;
-    const R = 56 + (i % 3) * 5.5 + rnd() * 2.5;
-    const x = Math.sin(a) * R, z = Math.cos(a) * R;
-    const g = createHouse(def, i);
-    g.position.set(x, 0, z);
-    g.rotation.y = a + Math.PI; // 광장(중앙)을 바라보게
-    scene.add(g);
-    houses.push({ group: g, def, index: i, name: def.name, done: false, angle: a, radius: R, x, z });
+  // ── 도시 도로 (격자 도로 + 순환도로) ──
+  const roadMat = new THREE.MeshStandardMaterial({ color: 0x2b3350, roughness: 0.88 });
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0xdde6f8, roughness: 0.95 });
+  const ROAD_LINES = [-75, -45, -15, 15, 45, 75];
+  for (const p of ROAD_LINES) {
+    const hr = new THREE.Mesh(new THREE.BoxGeometry(168, 0.08, 5.4), roadMat); hr.position.set(0, 0.06, p); scene.add(hr);
+    const vr = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.08, 168), roadMat); vr.position.set(p, 0.06, 0); scene.add(vr);
+    for (const side of [-1, 1]) {
+      const hc = new THREE.Mesh(new THREE.BoxGeometry(168, 0.14, 0.55), curbMat); hc.position.set(0, 0.07, p + side * 3.0); scene.add(hc);
+      const vc = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 168), curbMat); vc.position.set(p + side * 3.0, 0.07, 0); scene.add(vc);
+    }
   }
+  const ringRoad = new THREE.Mesh(new THREE.RingGeometry(83.5, 88.8, 72), roadMat); ringRoad.rotation.x = -Math.PI / 2; ringRoad.position.y = 0.062; scene.add(ringRoad);
+  const ringCurbIn = new THREE.Mesh(new THREE.RingGeometry(82.9, 83.6, 72), curbMat); ringCurbIn.rotation.x = -Math.PI / 2; ringCurbIn.position.y = 0.07; scene.add(ringCurbIn);
+  const ringCurbOut = new THREE.Mesh(new THREE.RingGeometry(88.7, 89.4, 72), curbMat); ringCurbOut.rotation.x = -Math.PI / 2; ringCurbOut.position.y = 0.07; scene.add(ringCurbOut);
+  // 중앙 광장
+  const plaza = new THREE.Mesh(new THREE.CircleGeometry(20, 48), new THREE.MeshStandardMaterial({ color: 0xdbe6fb, roughness: 0.85 }));
+  plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.04; scene.add(plaza);
+  const plazaRing = new THREE.Mesh(new THREE.RingGeometry(19.4, 20.6, 64), new THREE.MeshBasicMaterial({ color: 0x9fc0ff, transparent: true, opacity: 0.25, side: THREE.DoubleSide }));
+  plazaRing.rotation.x = -Math.PI / 2; plazaRing.position.y = 0.06; scene.add(plazaRing);
+
+  // ── 건물 36채 (단독주택 16 · 상가 12 · 아파트 8) ──
+  const wallPal = ['#f6ead2', '#e7f0e4', '#f3e3e9', '#fdf6e3', '#f7ecd9', '#e8f1f8', '#f4e8d6', '#f0d9b5', '#efe6f6', '#f8f1df', '#e4efe9', '#fbeedd'];
+  const roofPal = ['#c0392b', '#2f6b4f', '#3a5fcd', '#7b2cbf', '#d97706', '#b5179e', '#0f766e', '#9d4edd', '#c9184a', '#e07a1f', '#1d4ed8', '#166534'];
+  const trimPal = ['#ffd166', '#f4d35e', '#ffe066'];
+  const doorPal = ['#6b3e26', '#5d4037', '#4b3b2a', '#5b2d3a', '#493628'];
+  const basePal = ['#8d6e5a', '#6f7a6a', '#8a7a86', '#75808d', '#7f7a6c'];
+  const iconBoxPal = ['#e63946', '#2aa876', '#3a86ff', '#9b5de5', '#ff8c1a'];
+  const iconRibPal = ['#ffd166', '#ffe066', '#ff5fa2', '#5ad1ff', '#f5f7ff'];
+  const rnd = mulberry32(2412);
+  let houseN = 0, shopN = 0, aptN = 0;
+  const defs = [];
+  const baseDef = (kind, x, z, ry) => {
+    const d = {
+      style: kind, x, z, ry,
+      wall: wallPal[Math.floor(rnd() * wallPal.length)], roof: roofPal[Math.floor(rnd() * roofPal.length)],
+      trim: trimPal[Math.floor(rnd() * trimPal.length)], door: doorPal[Math.floor(rnd() * doorPal.length)],
+      base: basePal[Math.floor(rnd() * basePal.length)], chimneySide: rnd() < 0.5 ? 1 : -1,
+      iconBox: iconBoxPal[Math.floor(rnd() * iconBoxPal.length)], iconRibbon: iconRibPal[Math.floor(rnd() * iconRibPal.length)]
+    };
+    if (kind === 'house') { d.name = HOUSE_NAMES[houseN++ % HOUSE_NAMES.length]; d.w = 6.0 + rnd() * 0.9; d.d = 5.2 + rnd() * 0.6; d.h = 3.1 + rnd() * 0.6; d.rh = 2.2 + rnd() * 0.5; }
+    else if (kind === 'shop') { d.name = SHOP_NAMES[shopN++ % SHOP_NAMES.length]; d.w = 5.2 + rnd() * 0.7; d.d = 4.4 + rnd() * 0.5; d.h = 3.4 + rnd() * 0.5; d.rh = 1.5 + rnd() * 0.3; }
+    else { d.name = APT_NAMES[aptN++ % APT_NAMES.length]; d.w = 8.2 + rnd() * 1.2; d.d = 6.4 + rnd() * 0.9; d.h = 8.0 + rnd() * 4.6; d.rh = 0; d.flatRoof = true; }
+    return d;
+  };
+  // 격자 블록 24곳: 안쪽 8곳은 단독주택, 바깥 16곳은 상가 8 + 단독주택 8
+  for (let gx = -2; gx <= 2; gx++) for (let gz = -2; gz <= 2; gz++) {
+    if (gx === 0 && gz === 0) continue;
+    const x = gx * 30 + (rnd() - 0.5) * 3.5, z = gz * 30 + (rnd() - 0.5) * 3.5;
+    let kind;
+    if (Math.abs(gx) + Math.abs(gz) <= 2) kind = 'house';
+    else kind = rnd() < 0.5 ? 'shop' : 'house';
+    const ry = Math.atan2(-x, -z) + (rnd() - 0.5) * 0.18;
+    defs.push(baseDef(kind, x, z, ry));
+  }
+  // 바깥 순환도로 옆 12곳: 아파트 8 + 상가 4
+  const outerKinds = ['apartment', 'shop', 'apartment', 'apartment', 'shop', 'apartment', 'apartment', 'shop', 'apartment', 'apartment', 'shop', 'apartment'];
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + 0.26 + (rnd() - 0.5) * 0.06;
+    const R = 101 + rnd() * 4;
+    const x = Math.sin(a) * R, z = Math.cos(a) * R;
+    defs.push(baseDef(outerKinds[i], x, z, a + Math.PI + (rnd() - 0.5) * 0.12));
+  }
+
+  const houses = [];
+  defs.forEach((def, i) => {
+    const g = createHouse(def, i);
+    g.position.set(def.x, 0, def.z); g.rotation.y = def.ry;
+    scene.add(g);
+    houses.push({ group: g, def, index: i, name: def.name, kind: def.style, done: false, isTarget: false, x: def.x, z: def.z });
+  });
   scene.updateMatrixWorld(true);
   const glowTex = glowTexture('rgba(255,230,160,1)', 'rgba(255,180,70,0.5)');
   for (const h of houses) {
     const u = h.group.userData;
     h.chimney = h.group.localToWorld(u.chimneyLocal.clone());
     h.center = new THREE.Vector3(h.x, 0, h.z);
-    h.group.userData.chimneyWorld.copy(h.chimney);
-    h.group.userData.centerWorld.copy(h.center);
+    u.chimneyWorld.copy(h.chimney); u.centerWorld.copy(h.center);
+    h.glowFactor = 1;
   }
 
-  // 가로등 (집 사이사이)
-  for (let i = 0; i < N; i++) {
-    const a = ((i + 0.5) / N) * Math.PI * 2;
-    const r = 41;
-    const lp = createLamppost(glowTex);
-    lp.position.set(Math.sin(a) * r, 0, Math.cos(a) * r);
-    lp.rotation.y = a + Math.PI;
-    scene.add(lp);
+  // 가로등: 순환도로 16개 + 광장 8개
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + 0.2;
+    const lp = createLamppost(glowTex); lp.position.set(Math.sin(a) * 85.5, 0, Math.cos(a) * 85.5); lp.rotation.y = a + Math.PI; scene.add(lp);
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.4;
+    const lp = createLamppost(glowTex); lp.position.set(Math.sin(a) * 20.5, 0, Math.cos(a) * 20.5); lp.rotation.y = a + Math.PI; scene.add(lp);
   }
 
-  // 광장 한가운데 거대한 크리스마스 트리
+  // ── 중앙 광장: 거대한 크리스마스 트리 ──
   const bigTree = new THREE.Group(); scene.add(bigTree);
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.5, 3, 12), new THREE.MeshStandardMaterial({ color: '#4a2f1c', roughness: 0.95 })); trunk.position.y = 1.5; bigTree.add(trunk);
-  const layers = [[6.6, 6.4, 6.2], [5.4, 5.6, 10.2], [4.3, 5.0, 13.8], [3.2, 4.4, 17.0], [2.1, 3.8, 19.8]];
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.4, 3, 12), new THREE.MeshStandardMaterial({ color: '#4a2f1c', roughness: 0.95 })); trunk.position.y = 1.5; bigTree.add(trunk);
+  const layers = [[5.8, 5.8, 5.8], [4.7, 5.1, 9.6], [3.8, 4.6, 13.0], [2.8, 4.0, 16.0], [1.9, 3.5, 18.6]];
   const treeGreen = new THREE.MeshStandardMaterial({ color: '#14563a', roughness: 0.88 });
   const treeSnow = new THREE.MeshStandardMaterial({ color: '#eef4ff', roughness: 0.95 });
-  layers.forEach(([r, h, y], i) => {
+  layers.forEach(([r, h, y]) => {
     const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 16), treeGreen); cone.position.y = y; bigTree.add(cone);
     const snowCap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.72, h * 0.42, 16), treeSnow); snowCap.position.y = y + h * 0.3; bigTree.add(snowCap);
   });
-  // 트리 장식
   const ornCols = ['#ff595e', '#ffca3a', '#8ac926', '#4cc9f0', '#ff924c', '#c77dff', '#ffffff'];
   const ornRnd = mulberry32(88);
   const ornGlow = glowTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0.45)');
-  for (let i = 0; i < 60; i++) {
-    const y = 4 + ornRnd() * 15.5;
-    const rr = (22 - y) * 0.28 + 0.4;
-    const a = ornRnd() * 6.28;
-    const col = ornCols[i % ornCols.length];
-    const orn = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 6), new THREE.MeshBasicMaterial({ color: col }));
-    orn.position.set(Math.cos(a) * rr * (0.7 + ornRnd() * 0.3), y, Math.sin(a) * rr * (0.7 + ornRnd() * 0.3));
-    bigTree.add(orn);
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: ornGlow, color: col, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.55, depthWrite: false }));
-    s.scale.set(1.7, 1.7, 1); s.position.copy(orn.position); bigTree.add(s);
+  for (let i = 0; i < 56; i++) {
+    const y = 4 + ornRnd() * 14.5, rr = (20.5 - y) * 0.27 + 0.4, a = ornRnd() * 6.28, col = ornCols[i % ornCols.length];
+    const orn = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), new THREE.MeshBasicMaterial({ color: col })); orn.position.set(Math.cos(a) * rr * (0.7 + ornRnd() * 0.3), y, Math.sin(a) * rr * (0.7 + ornRnd() * 0.3)); bigTree.add(orn);
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: ornGlow, color: col, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.55, depthWrite: false })); s.scale.set(1.6, 1.6, 1); s.position.copy(orn.position); bigTree.add(s);
   }
-  // 꼭대기 별
   const starMat = new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#ffb703', emissiveIntensity: 2.2, metalness: 0.6, roughness: 0.25 });
-  const star = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), starMat); star.position.y = 23.2; star.scale.set(1, 1.35, 1); bigTree.add(star);
-  const starGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.95, depthWrite: false }));
-  starGlow.scale.set(14, 14, 1); starGlow.position.y = 23.2; bigTree.add(starGlow);
-  const plazaLight = new THREE.PointLight(0xffc978, 900, 90, 1.7); plazaLight.position.set(0, 18, 0); scene.add(plazaLight);
-  // 트리 아래 선물 상자 더미
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), starMat); star.position.y = 21.8; star.scale.set(1, 1.35, 1); bigTree.add(star);
+  const starGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.95, depthWrite: false })); starGlow.scale.set(14, 14, 1); starGlow.position.y = 21.8; bigTree.add(starGlow);
+  const plazaLight = new THREE.PointLight(0xffc978, 900, 95, 1.7); plazaLight.position.set(0, 17, 0); scene.add(plazaLight);
   const giftCols = ['#e63946', '#2aa876', '#3a86ff', '#9b5de5', '#ff8c1a'];
   for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * 6.28 + ornRnd() * 0.3, r = 5.2 + ornRnd() * 2.2;
-    const s = 1.1 + ornRnd() * 0.8;
+    const a = (i / 12) * 6.28 + ornRnd() * 0.3, r = 4.6 + ornRnd() * 2.0, s = 1.0 + ornRnd() * 0.8;
     const bx = new THREE.Mesh(new THREE.BoxGeometry(s, s * 0.8, s), new THREE.MeshStandardMaterial({ color: giftCols[i % giftCols.length], roughness: 0.6 }));
     const rib = new THREE.Mesh(new THREE.BoxGeometry(s * 0.16, s * 0.82, s * 1.02), new THREE.MeshStandardMaterial({ color: '#ffd166', metalness: 0.5, roughness: 0.35 }));
     const gg = new THREE.Group(); gg.add(bx, rib); bx.position.y = s * 0.4; rib.position.y = s * 0.4;
     gg.position.set(Math.cos(a) * r, 0, Math.sin(a) * r); gg.rotation.y = ornRnd() * 3; scene.add(gg);
   }
   // 눈사람
-  const snowman = new THREE.Group();
-  const smMat = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.9 });
+  const snowman = new THREE.Group(); const smMat = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.9 });
   const sm1 = new THREE.Mesh(new THREE.SphereGeometry(1.3, 16, 12), smMat); sm1.position.y = 1.2; snowman.add(sm1);
   const sm2 = new THREE.Mesh(new THREE.SphereGeometry(0.95, 16, 12), smMat); sm2.position.y = 3.0; snowman.add(sm2);
   const sm3 = new THREE.Mesh(new THREE.SphereGeometry(0.7, 16, 12), smMat); sm3.position.y = 4.3; snowman.add(sm3);
@@ -347,22 +391,20 @@ export function createVillage(canvas) {
   const smHat = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.4, 12), new THREE.MeshStandardMaterial({ color: '#1b1b24' })); smHat.position.y = 5.08; snowman.add(smHat);
   const smBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 12), new THREE.MeshStandardMaterial({ color: '#1b1b24' })); smBrim.position.y = 4.9; snowman.add(smBrim);
   const smScarf = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.13, 8, 18), new THREE.MeshStandardMaterial({ color: '#c81d2b' })); smScarf.rotation.x = Math.PI / 2; smScarf.position.y = 3.75; snowman.add(smScarf);
-  snowman.position.set(-11, 0, 15); snowman.rotation.y = 0.5; scene.add(snowman);
+  snowman.position.set(-10.5, 0, 13.5); snowman.rotation.y = 0.5; scene.add(snowman);
 
-  const housesXZ = houses.map(h => ({ x: h.x, z: h.z }));
-  buildForest(scene, housesXZ); // 광장 주변 ~ 마을 바깥 숲
+  // 소나무: 건물·도로를 피해 공원 자리와 도시 바깥에
+  const trees = buildForest(scene, houses.map(h => ({ x: h.x, z: h.z })), true);
 
-  // 눈 + 반짝이 + 조준 링
   const snow = buildSnow(scene, 1700);
-  const sparks = new SparkPool(scene, 2600);
+  const sparks = new SparkPool(scene, 2800);
 
+  // 조준(입장) 링
   const ringGroup = new THREE.Group(); ringGroup.visible = false; scene.add(ringGroup);
   const ringMat = new THREE.MeshBasicMaterial({ color: 0xffcc33, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
   const ring = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.22, 10, 48), ringMat); ring.rotation.x = Math.PI / 2; ringGroup.add(ring);
   const ring2 = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.12, 8, 40), ringMat); ring2.rotation.x = Math.PI / 2; ringGroup.add(ring2);
-  const ringGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.5, depthWrite: false }));
-  ringGlow.scale.set(9, 9, 1); ringGroup.add(ringGlow);
-  // 반짝이는 아래 화살표 대신 원뿔 마커
+  const ringGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.5, depthWrite: false })); ringGlow.scale.set(9, 9, 1); ringGroup.add(ringGlow);
   const coneMat = new THREE.MeshBasicMaterial({ color: 0xffcc33, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false });
   const markerCone = new THREE.Mesh(new THREE.ConeGeometry(0.8, 1.8, 12, 1, true), coneMat); markerCone.position.y = 3.2; markerCone.rotation.x = Math.PI; ringGroup.add(markerCone);
 
@@ -372,21 +414,30 @@ export function createVillage(canvas) {
   let camMode = 'title';
   const camLook = new THREE.Vector3(0, 10, 0);
   const chaseTarget = new THREE.Vector3(); const chaseLook = new THREE.Vector3();
-  let tmpV = new THREE.Vector3();
+  const tmpV = new THREE.Vector3();
 
   const village = {
     scene, camera, houses, sparks, snow, sky, titleSleigh, ringGroup,
     get mode() { return camMode; },
     setMode(m) { camMode = m; },
-    reset() {
+    // 배달 대상 지정: 대상만 빛기둥/마커/환한 창문, 나머지는 잔잔한 배경 도시
+    setTargets(idxList) {
+      const set = new Set(idxList);
       for (const h of houses) {
+        h.isTarget = set.has(h.index);
         h.done = false;
         const u = h.group.userData;
-        u.marker.visible = true; u.done.visible = false;
-        u.icon.scale.set(2.6, 2.6, 1);
+        u.marker.visible = h.isTarget; u.done.visible = false;
+        h.glowFactor = h.isTarget ? 1 : 0.45;
+        u.winMat.emissiveIntensity = h.isTarget ? 1.9 : 0.82;
+        for (const wg of u.windowGlows) wg.visible = h.isTarget && !h.done;
+        u.icon.scale.set(3.0, 3.0, 1);
         u.check.scale.set(2.4, 2.4, 1);
       }
       ringGroup.visible = false;
+    },
+    reset(idxList) {
+      this.setTargets(idxList || houses.filter(h => h.isTarget).map(h => h.index));
       sparks.clear();
     },
     markDone(i) {
@@ -394,18 +445,15 @@ export function createVillage(canvas) {
       h.done = true;
       const u = h.group.userData;
       u.marker.visible = false; u.done.visible = true;
-      h.doneAt = performance.now();
-      // 초록 체크가 톡 튀어나오는 연출
-      u.check.scale.set(0.01, 0.01, 1);
-      u.check.userData.popT = 0;
+      for (const wg of u.windowGlows) wg.visible = false;
+      u.check.scale.set(0.01, 0.01, 1); u.check.userData.popT = 0;
     },
     setRing(target, inRange) {
       if (!target) { ringGroup.visible = false; return; }
       ringGroup.visible = true;
       ringGroup.position.set(target.chimney.x, target.chimney.y + 0.4, target.chimney.z);
       const col = inRange ? '#22ff88' : '#ffcc33';
-      ringMat.color.set(col); coneMat.color.set(col);
-      ringGlow.material.color.set(col);
+      ringMat.color.set(col); coneMat.color.set(col); ringGlow.material.color.set(col);
     },
     snapChase(sleighPos, forward) {
       const want = tmpV.copy(sleighPos).addScaledVector(forward, -15.5).add({ x: 0, y: 8.0, z: 0 });
@@ -415,10 +463,10 @@ export function createVillage(canvas) {
     },
     updateCamera(dt, t, sleighPos, forward) {
       if (camMode === 'title') {
-        const a = t * 0.055;
-        const rad = 82;
-        camera.position.set(Math.sin(a) * rad, 34 + Math.sin(t * 0.13) * 4, Math.cos(a) * rad);
-        camLook.set(0, 11, 0); camera.lookAt(camLook);
+        const a = t * 0.05;
+        const rad = 108;
+        camera.position.set(Math.sin(a) * rad, 42 + Math.sin(t * 0.13) * 5, Math.cos(a) * rad);
+        camLook.set(0, 10, 0); camera.lookAt(camLook);
       } else if (camMode === 'chase') {
         const want = tmpV.copy(sleighPos).addScaledVector(forward, -15.5).add({ x: 0, y: 8.0, z: 0 });
         const k = 1 - Math.exp(-dt * 5.5);
@@ -433,20 +481,18 @@ export function createVillage(canvas) {
       sky.skyMat.uniforms.time.value = t; sky.starMat.uniforms.time.value = t;
       for (const a of sky.auroras) a.material.uniforms.time.value = t;
       sky.moonGlow.material.opacity = 0.78 + Math.sin(t * 0.8) * 0.06;
-      // 집 표시 애니메이션
       for (let i = 0; i < houses.length; i++) {
         const h = houses[i], u = h.group.userData;
-        if (!h.done) {
+        if (h.isTarget && !h.done) {
           const ph = t * 1.6 + i * 0.9;
           u.icon.position.y = u.roofTopY + 5.4 + Math.sin(ph) * 0.55;
           u.iconGlow.position.y = u.icon.position.y;
-          const s = 3.0 + Math.sin(ph * 1.3) * 0.28;
-          u.icon.scale.set(s, s, 1);
+          const s = 3.0 + Math.sin(ph * 1.3) * 0.28; u.icon.scale.set(s, s, 1);
           u.ring.scale.setScalar(1 + Math.sin(ph * 1.4) * 0.12);
           u.halo.material.opacity = 0.6 + Math.sin(ph) * 0.22;
-          u.beam.material.opacity = 0.75 + Math.sin(ph * 0.8) * 0.18;
+          u.beam.material.opacity = 0.62 + Math.sin(ph * 0.8) * 0.16;
           u.beam.rotation.y = t * 0.4 + i;
-        } else {
+        } else if (h.isTarget && h.done) {
           u.emberGlow.material.opacity = 0.55 + Math.sin(t * 5 + i) * 0.2;
           if (u.check.userData.popT !== undefined) {
             u.check.userData.popT += dt * 3.2;
@@ -456,20 +502,12 @@ export function createVillage(canvas) {
             if (p >= 1) { u.check.scale.set(2.4, 2.4, 1); delete u.check.userData.popT; }
           }
         }
-        // 창문 불빛 일렁임
-        for (let k = 0; k < u.windowGlows.length; k++) {
-          u.windowGlows[k].material.opacity = 0.42 + Math.sin(t * 2.2 + k * 1.7 + i) * 0.1;
-        }
-        for (let k = 0; k < u.bulbs.length; k++) {
-          const tw = 0.65 + 0.35 * Math.sin(t * 3 + k * 1.1 + i * 0.6);
-          u.bulbs[k].material.color.multiplyScalar(1);
-          u.bulbs[k].scale.setScalar(0.85 + tw * 0.4);
-        }
+        const gf = h.glowFactor;
+        for (let k = 0; k < u.windowGlows.length; k++) u.windowGlows[k].material.opacity = (0.42 + Math.sin(t * 2.2 + k * 1.7 + i) * 0.1) * gf;
+        for (let k = 0; k < u.bulbs.length; k++) { const tw = 0.65 + 0.35 * Math.sin(t * 3 + k * 1.1 + i * 0.6); u.bulbs[k].scale.setScalar((0.85 + tw * 0.4) * (0.55 + 0.45 * gf)); }
       }
-      // 광장 트리 별 회전
       star.rotation.y = t * 0.8; starGlow.material.opacity = 0.8 + Math.sin(t * 2.4) * 0.15;
       plazaLight.intensity = 850 + Math.sin(t * 1.8) * 120;
-      // 달의 반짝임
       snow.update(dt, t, cam);
       sparks.update(dt);
     }
@@ -628,7 +666,18 @@ export function createWorkshop() {
     }
     camera.updateProjectionMatrix();
   }
-  // 화면 비율에 맞는 선물 상자 자리 3곳
+  // v2: 포장 상자 자리(작업대 가운데) · 포장지/리본 선택지 자리 3곳(앞쪽)
+  function getBoxHome() {
+    if (cameraSpec.portrait) return new THREE.Vector3(0, 1.24, -0.65);
+    return new THREE.Vector3(0, 1.24, -0.55);
+  }
+  function getTrayHomes() {
+    if (cameraSpec.portrait) {
+      return [new THREE.Vector3(-1.42, 1.24, 2.5), new THREE.Vector3(0, 1.24, 2.7), new THREE.Vector3(1.42, 1.24, 2.5)];
+    }
+    return [new THREE.Vector3(-2.75, 1.24, 3.45), new THREE.Vector3(0, 1.24, 3.7), new THREE.Vector3(2.75, 1.24, 3.45)];
+  }
+  // 화면 비율에 맞는 선물 상자 자리 3곳 (v1 호환)
   function getBoxHomes() {
     if (cameraSpec.portrait) {
       return [new THREE.Vector3(-1.45, 1.24, 0.9), new THREE.Vector3(1.45, 1.24, 0.55), new THREE.Vector3(0, 1.24, -0.65)];
@@ -638,7 +687,7 @@ export function createWorkshop() {
   }
 
   return {
-    scene, camera, sleigh, stackAnchor, stackOrigin, stackYaw, slotLocal, resize, getBoxHomes, cameraSpec, SLEIGH_HOME,
+    scene, camera, sleigh, stackAnchor, stackOrigin, stackYaw, slotLocal, resize, getBoxHomes, getBoxHome, getTrayHomes, cameraSpec, SLEIGH_HOME,
     update(dt, t) {
       keyLight.intensity = 250 + Math.sin(t * 7.1) * 12 + Math.sin(t * 13.3) * 6;
       for (const sb of stringBulbs) { const tw = 0.55 + 0.45 * Math.sin(t * 2.6 + sb.ph); sb.s.material.opacity = 0.35 + tw * 0.5; sb.b.scale.setScalar(0.85 + tw * 0.3); }

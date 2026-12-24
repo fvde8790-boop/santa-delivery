@@ -54,6 +54,7 @@ export class SantaAudio {
     this.muted = !!m;
     if (this.master && this.ctx) { try { this.master.gain.setTargetAtTime(this.muted ? 0 : 0.85, this.ctx.currentTime, 0.02); } catch (e) {} }
   }
+  toggleMute() { this.setMuted(!this.muted); return this.muted; }
   get now() { return this.ctx ? this.ctx.currentTime : 0; }
 
   // ---- 기본 합성 ----
@@ -132,6 +133,7 @@ export class SantaAudio {
         break;
       case 'miss': this.tone(300, 0.25, { type: 'triangle', vol: 0.16, slideTo: 140 }); this.noise(0.2, { vol: 0.12, type: 'lowpass', freq: 500 }); break;
       case 'boost': this.noise(0.3, { vol: 0.18, type: 'highpass', freq: 900, freqTo: 2200, q: 0.5 }); break;
+      case 'door': this.tone(520, 0.12, { type: 'sine', vol: 0.16, slideTo: 380 }); this.noise(0.22, { vol: 0.1, type: 'lowpass', freq: 900, freqTo: 400 }); break;
       case 'bell': this.bellTone(NOTES.C6, 0.9, { vol: 0.2 }); break;
       case 'firework':
         this.noise(0.5, { vol: 0.28, type: 'lowpass', freq: 1200, freqTo: 150, q: 0.5 });

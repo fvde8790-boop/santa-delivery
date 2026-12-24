@@ -205,6 +205,84 @@ function shadeColor(hex, mul) {
   return `rgb(${r},${gg},${b})`;
 }
 
+// ── v2: 포장지 패턴 6종 ──────────────────────────────────────────────────
+export const PAPER_DEFS = [
+  { name: '빨간 별무늬', base: '#d92b3a', accent: '#ffe9b0', kind: 'stars' },
+  { name: '초록 줄무늬', base: '#249c6d', accent: '#f2f7ff', kind: 'stripes' },
+  { name: '파란 물방울', base: '#3a86ff', accent: '#e2f2ff', kind: 'dots' },
+  { name: '보라 눈송이', base: '#8e5be5', accent: '#f4eaff', kind: 'snow' },
+  { name: '주황 체크', base: '#ef8a1f', accent: '#ffe6c2', kind: 'plaid' },
+  { name: '분홍 하트', base: '#ea5aa6', accent: '#ffe3f0', kind: 'hearts' }
+];
+
+export function drawPattern(g, def, size) {
+  g.clearRect(0, 0, size, size);
+  g.fillStyle = def.base; g.fillRect(0, 0, size, size);
+  g.fillStyle = def.accent; g.strokeStyle = def.accent;
+  const s = size;
+  if (def.kind === 'stars') {
+    const pts = [[0.2, 0.22], [0.68, 0.18], [0.45, 0.55], [0.86, 0.62], [0.16, 0.78]];
+    for (const [px, py] of pts) { starShape(g, px * s, py * s, s * 0.09, s * 0.042); }
+  } else if (def.kind === 'stripes') {
+    g.lineWidth = s * 0.085;
+    for (let i = -s; i < s * 2; i += s * 0.26) { g.beginPath(); g.moveTo(i, s); g.lineTo(i + s, 0); g.stroke(); }
+  } else if (def.kind === 'dots') {
+    for (let ix = 0; ix < 4; ix++) for (let iy = 0; iy < 4; iy++) {
+      const x = (ix + (iy % 2 ? 0.75 : 0.25)) * s / 4, y = (iy + 0.5) * s / 4;
+      g.beginPath(); g.arc(x, y, s * 0.07, 0, Math.PI * 2); g.fill();
+    }
+  } else if (def.kind === 'snow') {
+    const pts = [[0.25, 0.25], [0.75, 0.22], [0.5, 0.6], [0.16, 0.76], [0.84, 0.78]];
+    for (const [px, py] of pts) snowFlakeShape(g, px * s, py * s, s * 0.1);
+  } else if (def.kind === 'plaid') {
+    g.globalAlpha = 0.45;
+    for (let i = 0; i < s; i += s * 0.5) { g.fillRect(i, 0, s * 0.16, s); g.fillRect(0, i, s, s * 0.16); }
+    g.globalAlpha = 0.85; g.lineWidth = s * 0.025;
+    for (let i = s * 0.25; i < s; i += s * 0.5) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, s); g.moveTo(0, i); g.lineTo(s, i); g.stroke(); }
+    g.globalAlpha = 1;
+  } else if (def.kind === 'hearts') {
+    const pts = [[0.24, 0.26], [0.72, 0.2], [0.48, 0.62], [0.84, 0.74], [0.16, 0.76]];
+    for (const [px, py] of pts) heartShape(g, px * s, py * s, s * 0.085);
+  }
+}
+function starShape(g, cx, cy, r, r2) {
+  g.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r2 : r; const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+  g.closePath(); g.fill();
+}
+function snowFlakeShape(g, cx, cy, r) {
+  g.save(); g.translate(cx, cy); g.lineWidth = Math.max(1, r * 0.16); g.lineCap = 'round';
+  for (let i = 0; i < 6; i++) { g.rotate(Math.PI / 3); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -r); g.moveTo(0, -r * 0.55); g.lineTo(-r * 0.32, -r * 0.8); g.moveTo(0, -r * 0.55); g.lineTo(r * 0.32, -r * 0.8); g.stroke(); }
+  g.restore();
+}
+function heartShape(g, cx, cy, r) {
+  g.beginPath(); g.moveTo(cx, cy + r * 0.9);
+  g.bezierCurveTo(cx - r * 1.5, cy - r * 0.2, cx - r * 0.55, cy - r * 1.15, cx, cy - r * 0.35);
+  g.bezierCurveTo(cx + r * 0.55, cy - r * 1.15, cx + r * 1.5, cy - r * 0.2, cx, cy + r * 0.9);
+  g.closePath(); g.fill();
+}
+const _paperTexCache = {};
+export function paperTexture(paperIdx, size = 256) {
+  if (_paperTexCache[paperIdx]) return _paperTexCache[paperIdx];
+  const def = PAPER_DEFS[paperIdx % PAPER_DEFS.length];
+  const c = makeCanvas(size, size), g = c.getContext('2d');
+  drawPattern(g, def, size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  _paperTexCache[paperIdx] = t;
+  return t;
+}
+
+// ZZz 글자 스프라이트 (자고 있는 아이)
+export function zzzTexture() {
+  const c = makeCanvas(128, 128), g = c.getContext('2d');
+  g.font = 'bold 96px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 14; g.strokeStyle = 'rgba(120,160,255,0.55)'; g.strokeText('Z', 64, 68);
+  g.fillStyle = '#eaf2ff'; g.fillText('Z', 64, 68);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 // 창밖 밤하늘(작업실 창문용)
 export function nightWindowTexture() {
   const w = 256, h = 256, c = makeCanvas(w, h), g = c.getContext('2d');
