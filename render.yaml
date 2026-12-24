@@ -1,0 +1,14 @@
+# Render Blueprint — GitHub에 올린 뒤 Render > New > Blueprint 로 이 저장소를 연결하면 자동 배포됩니다.
+# 수동으로 New > Web Service 를 만들어도 됩니다: Runtime Node, Plan Free, Build `npm install`, Start `npm start`, Health Check `/healthz`
+services:
+  - type: web
+    name: santa-delivery
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "20"

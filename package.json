@@ -1,0 +1,19 @@
+{
+  "name": "santa-delivery",
+  "version": "1.0.0",
+  "private": true,
+  "description": "산타의 크리스마스 배달 (Santa Delivery 3D) - 3D 선물 포장·썰매 배달 게임 + 리더보드",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node tests/server.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "three": "^0.170.0"
+  }
+}
