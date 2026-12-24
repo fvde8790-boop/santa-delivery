@@ -16,15 +16,19 @@
   <div id="app"></div>
   <div id="vignette"></div>
 
-  <!-- 소리 토글 (모든 화면 공통) -->
+  <!-- 소리 토글 · 시점 토글 (모든 화면 공통) -->
+  <button id="viewBtn" class="icon-btn view-btn hidden" title="1인칭 / 3인칭 전환 (V)" aria-label="시점 전환">🎥 3인칭</button>
   <button id="muteBtn" class="icon-btn mute-btn" title="소리 켜기/끄기 (M)" aria-label="소리 토글">🔊</button>
+  <!-- 드래그 진행 링 · 입장 컷신 자막 -->
+  <div id="dragRing" class="drag-ring hidden"></div>
+  <div id="cutCaption" class="cut-caption hidden"></div>
 
   <!-- ═══════════ 타이틀 ═══════════ -->
   <section id="screen-title" class="screen">
     <div class="title-wrap">
       <div class="title-badge">🎄 MERRY CHRISTMAS EVE 🎄</div>
       <h1 class="logo">산타의<span>크리스마스 배달</span></h1>
-      <p class="tagline">공방에서 선물을 직접 포장하고, 루돌프 썰매를 몰아<br>겨울 도시의 아이들에게 선물을 배달해요!</p>
+      <p class="tagline">마우스로 끌어서 선물을 포장하고, 루돌프 썰매를 몰아<br>겨울 도시의 아이들에게 선물을 배달해요! (V: 1인칭 시점)</p>
       <div class="title-form">
         <label for="nickTitle">산타 이름</label>
         <input id="nickTitle" maxlength="16" placeholder="닉네임 (예: 루돌프)" autocomplete="off" spellcheck="false">
@@ -34,8 +38,8 @@
         <button id="btnLbTitle" class="btn ghost">🏆 리더보드</button>
       </div>
       <div class="howto">
-        <span><b>1단계</b> 포장지 고르고 · 리본 묶어 · 선물 직접 싸기!</span>
-        <span><b>2단계</b> 썰매를 몰아 빛기둥 집 안으로 들어가 트리 밑에 선물 놓기!</span>
+        <span><b>1단계</b> 드래그로 포장지 펼치고 · 덮개 접고 · 리본 묶어 · 썰매에 싣기!</span>
+        <span><b>2단계</b> 썰매를 몰아 굴뚝·창문으로 집에 들어가 트리 밑에 선물 놓기! (V 1인칭)</span>
       </div>
       <div class="best-line" id="titleBest">🏆 순위표 불러오는 중...</div>
     </div>
@@ -58,17 +62,18 @@
       <div class="oc-wish" id="ocWish">🎁 소원: 곰돌이 인형</div>
       <div class="oc-steps" id="ocSteps">
         <span class="oc-step active" data-step="paper">① 포장지</span>
-        <span class="oc-step" data-step="ribbon">② 리본</span>
-        <span class="oc-step" data-step="load">③ 싣기</span>
+        <span class="oc-step" data-step="fold">② 접기</span>
+        <span class="oc-step" data-step="ribbon">③ 리본</span>
+        <span class="oc-step" data-step="load">④ 싣기</span>
       </div>
       <div class="oc-gift">
         <span class="oc-attr"><canvas class="swatch cv" id="ocPaperSwatch" width="40" height="40"></canvas><b id="ocPaperName">빨간 별무늬</b></span>
         <span class="plus">+</span>
         <span class="oc-attr"><i class="swatch rib" id="ocRibSwatch"></i><b id="ocRibName">금색</b> 리본</span>
       </div>
-      <div class="oc-hint" id="ocHint">① 주문 카드와 같은 포장지를 클릭·탭! <span class="kbdhint"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span></div>
+      <div class="oc-hint" id="ocHint">① 주문과 같은 포장지를 <b>상자 위로 드래그</b>! <span class="kbdhint"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span></div>
     </div>
-    <div id="prepPrompt" class="prep-prompt hidden"><button id="prepActionBtn" class="btn primary">🛷 썰매에 싣기!</button></div>
+    <div id="prepPrompt" class="prep-prompt hidden"><span id="prepPromptText">🛷 완성된 선물을 썰매 위로 드래그!</span></div>
     <div id="comboFloat" class="combo-float"></div>
     <div id="toast" class="toast"></div>
   </section>
@@ -90,7 +95,7 @@
     <div id="delToast" class="toast"></div>
     <canvas id="radar" width="320" height="320"></canvas>
     <div class="boost-wrap"><span>🔥 부스터</span><div class="bar"><i id="boostBar"></i></div></div>
-    <div id="boostHint" class="controls-hint">W/S 가속·감속 · A/D 선회 · Q/E 상승·하강 · Shift 부스터 · Enter/E 집 들어가기</div>
+    <div id="boostHint" class="controls-hint">W/S 가속·감속 · A/D 선회 · Q/E 상승·하강 · Shift 부스터 · Enter/E 들어가기 · V 1인칭</div>
   </section>
 
   <!-- ═══════════ 집 안 HUD (v2) ═══════════ -->
@@ -101,7 +106,7 @@
       <div class="pill combo-pill"><span class="lbl">🔥</span><b id="intCombo">0</b></div>
     </div>
     <div id="intPrompt" class="int-prompt">🚶 트리 앞 빛나는 곳으로 걸어가서 선물을 놓아요!</div>
-    <div id="intHint" class="controls-hint">WASD/화살표 이동 · Space 선물 놓기 · Enter 나가기</div>
+    <div id="intHint" class="controls-hint">WASD 이동 · 드래그/←→ 시선 · Space 놓기 · Enter 나가기 · V 1인칭</div>
     <div id="intFloat" class="combo-float"></div>
   </section>
 
