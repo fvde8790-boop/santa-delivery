@@ -23,12 +23,37 @@
   <div id="dragRing" class="drag-ring hidden"></div>
   <div id="cutCaption" class="cut-caption hidden"></div>
 
+  <!-- ═══ v4: 아이의 손글씨 크리스마스 편지 & 선물 고르기 ═══ -->
+  <div id="letterOverlay" class="letter-overlay hidden">
+    <div class="letter-stage">
+      <div class="letter-envelope">
+        <div class="env-back"></div>
+        <div class="env-letter"></div>
+        <div class="env-front"></div>
+        <div class="env-flap"></div>
+        <div class="env-seal">🎅</div>
+      </div>
+      <div class="letter-card" id="letterCard">
+        <div class="lc-top"><span class="lc-to">🎄 산타 할아버지께</span><span class="lc-house" id="lcHouse"></span></div>
+        <p class="lc-text" id="lcText"></p>
+        <div class="lc-sign" id="lcSign"></div>
+        <div class="lc-stamp" id="lcStamp"><span>✔</span><small>산타 확인</small></div>
+        <div class="lc-stars" id="lcStars"></div>
+      </div>
+      <div class="lc-options" id="lcOptions">
+        <div class="lc-q">📖 편지를 읽고, <b>딱 맞는 선물</b>을 골라 주세요! <span class="kbdhint"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span></div>
+        <div class="lc-gifts" id="lcGifts"></div>
+        <div class="lc-feedback" id="lcFeedback"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- ═══════════ 타이틀 ═══════════ -->
   <section id="screen-title" class="screen">
     <div class="title-wrap">
       <div class="title-badge">🎄 MERRY CHRISTMAS EVE 🎄</div>
       <h1 class="logo">산타의<span>크리스마스 배달</span></h1>
-      <p class="tagline">마우스로 끌어서 선물을 포장하고, 루돌프 썰매를 몰아<br>겨울 도시의 아이들에게 선물을 배달해요! (V: 1인칭 시점)</p>
+      <p class="tagline">아이의 편지를 읽고 선물을 골라 마우스로 끌어서 포장한 뒤,<br>루돌프 썰매를 몰아 온갖 테마의 집들에 선물을 배달해요! (V: 1인칭 시점)</p>
       <div class="title-form">
         <label for="nickTitle">산타 이름</label>
         <input id="nickTitle" maxlength="16" placeholder="닉네임 (예: 루돌프)" autocomplete="off" spellcheck="false">
@@ -38,8 +63,8 @@
         <button id="btnLbTitle" class="btn ghost">🏆 리더보드</button>
       </div>
       <div class="howto">
-        <span><b>1단계</b> 드래그로 포장지 펼치고 · 덮개 접고 · 리본 묶어 · 썰매에 싣기!</span>
-        <span><b>2단계</b> 썰매를 몰아 굴뚝·창문으로 집에 들어가 트리 밑에 선물 놓기! (V 1인칭)</span>
+        <span><b>1단계</b> 💌 편지 읽고 선물 고르기 → 드래그로 포장지 · 덮개 · 리본 · 썰매 싣기!</span>
+        <span><b>2단계</b> 🏠 8가지 테마의 집들! 굴뚝·창문으로 들어가 트리 밑에 선물 놓기! (V 1인칭)</span>
       </div>
       <div class="best-line" id="titleBest">🏆 순위표 불러오는 중...</div>
     </div>
@@ -61,6 +86,7 @@
       <div class="oc-house" id="ocHouse">서연이의 집</div>
       <div class="oc-wish" id="ocWish">🎁 소원: 곰돌이 인형</div>
       <div class="oc-steps" id="ocSteps">
+        <span class="oc-step" data-step="letter">✉️ 편지</span>
         <span class="oc-step active" data-step="paper">① 포장지</span>
         <span class="oc-step" data-step="fold">② 접기</span>
         <span class="oc-step" data-step="ribbon">③ 리본</span>
@@ -102,10 +128,11 @@
   <section id="hud-interior" class="hud hidden">
     <div class="hud-top">
       <div class="pill"><span class="lbl" id="intHouse">🏠 서연이의 집</span></div>
-      <div class="pill wish-pill"><span class="lbl">🎁</span><b id="intWish">곰돌이 인형</b></div>
+      <div class="pill wish-pill"><span class="lbl">💌</span><b id="intWish">🧸 곰인형</b></div>
       <div class="pill combo-pill"><span class="lbl">🔥</span><b id="intCombo">0</b></div>
     </div>
     <div id="intPrompt" class="int-prompt">🚶 트리 앞 빛나는 곳으로 걸어가서 선물을 놓아요!</div>
+    <div id="intToast" class="toast int-toast"></div>
     <div id="intHint" class="controls-hint">WASD 이동 · 드래그/←→ 시선 · Space 놓기 · Enter 나가기 · V 1인칭</div>
     <div id="intFloat" class="combo-float"></div>
   </section>
